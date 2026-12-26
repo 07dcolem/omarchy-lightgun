@@ -28,10 +28,13 @@ Panel {
         return names
     }
 
-    implicitWidth: 360
-    implicitHeight: scroller.height
-    width: implicitWidth
-    height: implicitHeight
+    // The bar identifies a slot by the widget mounted in it, not this nested
+    // panel. Tab between popouts has to name that widget.
+    function switchPanel(direction) {
+        if (bar && typeof bar.switchPanelFrom === "function")
+            return bar.switchPanelFrom(hostWidget || panel, direction)
+        return false
+    }
 
     function requestClose() {
         close()
@@ -40,270 +43,261 @@ Panel {
     onOpenedChanged: {
         if (opened && hostWidget)
             hostWidget.refreshStatus()
-        if (opened)
-            card.forceActiveFocus()
+        if (opened) {
+            Qt.callLater(function() {
+                if (panel.opened)
+                    keyCatcher.forceActiveFocus()
+            })
+        }
     }
 
-    Shortcut {
-        sequences: ["Escape"]
-        enabled: panel.opened
-        context: Qt.WindowShortcut
-        onActivated: panel.requestClose()
-    }
+    KeyboardPanel {
+        id: keyboard
+        anchorItem: panel.anchorItem
+        owner: panel.hostWidget || panel
+        bar: panel.bar
+        open: panel.opened
+        focusTarget: keyCatcher
+        contentWidth: keyboard.fittedContentWidth(Style.space(360))
+        contentHeight: keyboard.fittedContentHeight(Math.min(column.implicitHeight, 640))
 
-    Rectangle {
-        anchors.fill: parent
-        radius: 12
-        color: Commons.Color.popups.background
-        border.color: Commons.Color.popups.border
-        border.width: 1
-    }
+        PanelKeyCatcher {
+            id: keyCatcher
+            anchors.fill: parent
+            onCloseRequested: panel.close()
+            onTabRequested: function(direction) { panel.switchPanel(direction) }
 
-    Flickable {
-        id: scroller
-        width: 360
-        height: Math.min(column.implicitHeight + 28, 640)
-        contentWidth: width
-        contentHeight: column.y + column.implicitHeight + 14
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        interactive: contentHeight > height + 1
-
-        FocusScope {
-            id: card
-            x: 0
-            y: 0
-            width: 360
-            height: column.implicitHeight + 28
-            focus: true
-            Keys.onEscapePressed: function(event) {
-                panel.requestClose()
-                event.accepted = true
-            }
-
-            Column {
-                id: column
-                x: 14
-                y: 14
-                width: 332
-                spacing: 8
-
-                Text {
-                    width: parent.width
-                    text: "AimBorder"
-                    textFormat: Text.PlainText
-                    color: Commons.Color.popups.text
-                    font.pixelSize: 16
-                    font.bold: true
-                }
+            Flickable {
+                id: scroller
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: column.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentHeight > height + 1
 
                 Column {
-                    width: parent.width
+                    id: column
+                    width: scroller.width
                     spacing: 8
-                    visible: panel.missing
 
                     Text {
                         width: parent.width
-                        text: "AimBorder is not on PATH."
+                        text: "AimBorder"
                         textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
                         color: Commons.Color.popups.text
-                        font.pixelSize: 13
+                        font.pixelSize: 16
+                        font.bold: true
                     }
-                    Text {
+
+                    Column {
                         width: parent.width
-                        text: "Install aimborder and put it on PATH, for example ~/.local/bin/aimborder. The bar will stay in this warning until the program can be run. Press Retry after installing it."
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                        color: Commons.Color.popups.text
-                        font.pixelSize: 13
-                    }
-                    ActionButton {
-                        label: "Retry"
-                        onActivated: {
-                            if (panel.hostWidget)
-                                panel.hostWidget.retryStatus()
+                        spacing: 8
+                        visible: panel.missing
+
+                        Text {
+                            width: parent.width
+                            text: "AimBorder is not on PATH."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
                         }
-                    }
-                }
-
-                Column {
-                    width: parent.width
-                    spacing: 8
-                    visible: !panel.missing
-
-                    Text {
-                        width: parent.width
-                        text: panel.hostWidget ? panel.hostWidget.summaryLine : "Waiting for AimBorder status."
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                        color: Commons.Color.popups.text
-                        font.pixelSize: 13
-                    }
-                    Text {
-                        width: parent.width
-                        visible: panel.hostWidget !== null && panel.hostWidget.statusError !== ""
-                        text: panel.hostWidget ? panel.hostWidget.statusError : ""
-                        textFormat: Text.PlainText
-                        wrapMode: Text.WordWrap
-                        color: Commons.Color.popups.accent
-                        font.pixelSize: 13
-                    }
-
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-                        ActionButton {
-                            label: panel.hostWidget !== null && panel.hostWidget.borderVisible ? "Turn off" : "Turn on"
-                            onActivated: {
-                                if (panel.hostWidget)
-                                    panel.hostWidget.toggleBorder()
-                            }
+                        Text {
+                            width: parent.width
+                            text: "Install aimborder and put it on PATH, for example ~/.local/bin/aimborder. The bar will stay in this warning until the program can be run. Press Retry after installing it."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
                         }
                         ActionButton {
-                            label: "Cycle"
+                            label: "Retry"
                             onActivated: {
                                 if (panel.hostWidget)
-                                    panel.hostWidget.cycleBorder()
-                            }
-                        }
-                        ActionButton {
-                            label: "Reload config"
-                            onActivated: {
-                                if (panel.hostWidget)
-                                    panel.hostWidget.reloadConfig()
+                                    panel.hostWidget.retryStatus()
                             }
                         }
                     }
 
-                    Text {
+                    Column {
                         width: parent.width
-                        text: "Aspect"
-                        textFormat: Text.PlainText
-                        color: Commons.Color.popups.text
-                        font.pixelSize: 12
-                    }
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-                        ActionButton {
-                            label: "16:9"
-                            selected: panel.hostWidget !== null && panel.hostWidget.aspectLabel === "16:9"
-                            onActivated: {
-                                if (panel.hostWidget)
-                                    panel.hostWidget.setAspect("16:9")
-                            }
-                        }
-                        ActionButton {
-                            label: "4:3"
-                            selected: panel.hostWidget !== null && panel.hostWidget.aspectLabel === "4:3"
-                            onActivated: {
-                                if (panel.hostWidget)
-                                    panel.hostWidget.setAspect("4:3")
-                            }
-                        }
-                    }
+                        spacing: 8
+                        visible: !panel.missing
 
-                    Text {
-                        width: parent.width
-                        text: "Presets"
-                        textFormat: Text.PlainText
-                        color: Commons.Color.popups.text
-                        font.pixelSize: 12
-                    }
-                    Text {
-                        width: parent.width
-                        visible: panel.presetModel.length === 0
-                        text: "No presets reported."
-                        textFormat: Text.PlainText
-                        color: Commons.Color.popups.text
-                        font.pixelSize: 13
-                    }
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-                        visible: panel.presetModel.length > 0
-                        Repeater {
-                            model: panel.presetModel
-                            delegate: ActionButton {
-                                required property var modelData
-                                label: modelData
-                                selected: panel.hostWidget !== null && panel.hostWidget.presetName === modelData
+                        Text {
+                            width: parent.width
+                            text: panel.hostWidget ? panel.hostWidget.summaryLine : "Waiting for AimBorder status."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Text {
+                            width: parent.width
+                            visible: panel.hostWidget !== null && panel.hostWidget.statusError !== ""
+                            text: panel.hostWidget ? panel.hostWidget.statusError : ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.accent
+                            font.pixelSize: 13
+                        }
+
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            ActionButton {
+                                label: panel.hostWidget !== null && panel.hostWidget.borderVisible ? "Turn off" : "Turn on"
                                 onActivated: {
                                     if (panel.hostWidget)
-                                        panel.hostWidget.applyPreset(modelData)
+                                        panel.hostWidget.toggleBorder()
+                                }
+                            }
+                            ActionButton {
+                                label: "Cycle"
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.cycleBorder()
+                                }
+                            }
+                            ActionButton {
+                                label: "Reload config"
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.reloadConfig()
                                 }
                             }
                         }
-                    }
 
-                    Text {
-                        width: parent.width
-                        text: "Profiles"
-                        textFormat: Text.PlainText
-                        color: Commons.Color.popups.text
-                        font.pixelSize: 12
-                    }
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-                        Repeater {
-                            model: panel.profileModel
-                            delegate: ActionButton {
-                                required property var modelData
-                                label: modelData
-                                selected: panel.hostWidget !== null && (modelData === "default" ? panel.hostWidget.profileName === "" || panel.hostWidget.profileName === "default" : panel.hostWidget.profileName === modelData)
+                        Text {
+                            width: parent.width
+                            text: "Aspect"
+                            textFormat: Text.PlainText
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 12
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            ActionButton {
+                                label: "16:9"
+                                selected: panel.hostWidget !== null && panel.hostWidget.aspectLabel === "16:9"
                                 onActivated: {
                                     if (panel.hostWidget)
-                                        panel.hostWidget.applyProfile(modelData)
+                                        panel.hostWidget.setAspect("16:9")
+                                }
+                            }
+                            ActionButton {
+                                label: "4:3"
+                                selected: panel.hostWidget !== null && panel.hostWidget.aspectLabel === "4:3"
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.setAspect("4:3")
                                 }
                             }
                         }
-                    }
 
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-                        ActionButton {
-                            label: panel.hostWidget !== null && panel.hostWidget.autoEnabled ? "Auto off" : "Auto on"
-                            selected: panel.hostWidget !== null && panel.hostWidget.autoEnabled
-                            onActivated: {
-                                if (panel.hostWidget)
-                                    panel.hostWidget.setAuto(!(panel.hostWidget.autoEnabled === true))
+                        Text {
+                            width: parent.width
+                            text: "Presets"
+                            textFormat: Text.PlainText
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 12
+                        }
+                        Text {
+                            width: parent.width
+                            visible: panel.presetModel.length === 0
+                            text: "No presets reported."
+                            textFormat: Text.PlainText
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            visible: panel.presetModel.length > 0
+                            Repeater {
+                                model: panel.presetModel
+                                delegate: ActionButton {
+                                    required property var modelData
+                                    label: modelData
+                                    selected: panel.hostWidget !== null && panel.hostWidget.presetName === modelData
+                                    onActivated: {
+                                        if (panel.hostWidget)
+                                            panel.hostWidget.applyPreset(modelData)
+                                    }
+                                }
                             }
                         }
-                        ActionButton {
-                            label: panel.hostWidget !== null && panel.hostWidget.outerEnabled ? "Outer off" : "Outer on"
-                            selected: panel.hostWidget !== null && panel.hostWidget.outerEnabled
-                            onActivated: {
-                                if (panel.hostWidget)
-                                    panel.hostWidget.setOuter(!(panel.hostWidget.outerEnabled === true))
+
+                        Text {
+                            width: parent.width
+                            text: "Profiles"
+                            textFormat: Text.PlainText
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 12
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            Repeater {
+                                model: panel.profileModel
+                                delegate: ActionButton {
+                                    required property var modelData
+                                    label: modelData
+                                    selected: panel.hostWidget !== null && (modelData === "default" ? panel.hostWidget.profileName === "" || panel.hostWidget.profileName === "default" : panel.hostWidget.profileName === modelData)
+                                    onActivated: {
+                                        if (panel.hostWidget)
+                                            panel.hostWidget.applyProfile(modelData)
+                                    }
+                                }
                             }
                         }
-                    }
 
-                    WidthRow {
-                        title: "Primary width"
-                        valueText: panel.hostWidget ? panel.hostWidget.primaryWidth.toFixed(1) : "2.0"
-                        onDecrease: {
-                            if (panel.hostWidget)
-                                panel.hostWidget.stepWidth("primary", -0.5)
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            ActionButton {
+                                label: panel.hostWidget !== null && panel.hostWidget.autoEnabled ? "Auto off" : "Auto on"
+                                selected: panel.hostWidget !== null && panel.hostWidget.autoEnabled
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.setAuto(!(panel.hostWidget.autoEnabled === true))
+                                }
+                            }
+                            ActionButton {
+                                label: panel.hostWidget !== null && panel.hostWidget.outerEnabled ? "Outer off" : "Outer on"
+                                selected: panel.hostWidget !== null && panel.hostWidget.outerEnabled
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.setOuter(!(panel.hostWidget.outerEnabled === true))
+                                }
+                            }
                         }
-                        onIncrease: {
-                            if (panel.hostWidget)
-                                panel.hostWidget.stepWidth("primary", 0.5)
+
+                        WidthRow {
+                            title: "Primary width"
+                            valueText: panel.hostWidget ? panel.hostWidget.primaryWidth.toFixed(1) : "2.0"
+                            onDecrease: {
+                                if (panel.hostWidget)
+                                    panel.hostWidget.stepWidth("primary", -0.5)
+                            }
+                            onIncrease: {
+                                if (panel.hostWidget)
+                                    panel.hostWidget.stepWidth("primary", 0.5)
+                            }
                         }
-                    }
-                    WidthRow {
-                        title: "Outer width"
-                        valueText: panel.hostWidget ? panel.hostWidget.outerWidth.toFixed(1) : "3.0"
-                        onDecrease: {
-                            if (panel.hostWidget)
-                                panel.hostWidget.stepWidth("outer", -0.5)
-                        }
-                        onIncrease: {
-                            if (panel.hostWidget)
-                                panel.hostWidget.stepWidth("outer", 0.5)
+                        WidthRow {
+                            title: "Outer width"
+                            valueText: panel.hostWidget ? panel.hostWidget.outerWidth.toFixed(1) : "3.0"
+                            onDecrease: {
+                                if (panel.hostWidget)
+                                    panel.hostWidget.stepWidth("outer", -0.5)
+                            }
+                            onIncrease: {
+                                if (panel.hostWidget)
+                                    panel.hostWidget.stepWidth("outer", 0.5)
+                            }
                         }
                     }
                 }
@@ -322,14 +316,14 @@ Panel {
         radius: 6
         color: Commons.Color.popups.background
         border.width: 1
-        border.color: selected || actionArea.containsMouse ? Commons.Color.popups.accent : Commons.Color.popups.border
+        border.color: selected || actionArea.containsMouse ? Commons.Color.accent : Commons.Color.popups.border
 
         Text {
             id: actionLabel
             anchors.centerIn: parent
             text: action.label
             textFormat: Text.PlainText
-            color: action.selected ? Commons.Color.popups.accent : Commons.Color.popups.text
+            color: action.selected ? Commons.Color.accent : Commons.Color.popups.text
             font.pixelSize: 13
         }
         MouseArea {
@@ -359,7 +353,7 @@ Panel {
         signal decrease()
         signal increase()
 
-        width: 332
+        width: parent.width
         spacing: 6
 
         Text {

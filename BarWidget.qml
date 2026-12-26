@@ -356,7 +356,7 @@ BarWidget {
         anchors.bottom: button.bottom
         width: 3
         visible: !root.vertical && (root.missingBinary || root.borderVisible)
-        color: Commons.Color.popups.accent
+        color: Commons.Color.accent
         z: 2
     }
 
@@ -366,13 +366,16 @@ BarWidget {
         anchors.bottom: button.bottom
         height: 3
         visible: root.vertical && (root.missingBinary || root.borderVisible)
-        color: Commons.Color.popups.accent
+        color: Commons.Color.accent
         z: 2
     }
 
     Loader {
         id: panelLoader
         active: false
+        // The card is a KeyboardPanel window. The loader must not paint that
+        // item into the bar strip.
+        visible: false
         source: "AimBorderPanel.qml"
         onLoaded: {
             if (item === null)

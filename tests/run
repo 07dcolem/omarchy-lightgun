@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.aimborder") fail("unexpected plugin id");
 if (manifest.name !== "AimBorder") fail("unexpected plugin name");
-if (manifest.version !== "0.1.0") fail("unexpected version");
+if (manifest.version !== "0.1.1") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -103,9 +103,15 @@ walk(root);
 const panel = fs.readFileSync(path.join(root, "AimBorderPanel.qml"), "utf8");
 if (!panel.includes("manageIpc: false")) fail("panel must set manageIpc: false");
 if (!panel.includes('textFormat: Text.PlainText')) fail("panel must force plain text");
+if (!panel.includes("KeyboardPanel {")) fail("panel must host a KeyboardPanel");
+if (!panel.includes("open: panel.opened")) fail("KeyboardPanel open must bind panel.opened");
+if (!panel.includes("anchorItem: panel.anchorItem")) fail("KeyboardPanel must anchor to panel.anchorItem");
 const widget = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8");
 if (!widget.includes('"/usr/bin/timeout"') && !widget.includes("buildArgv")) {
   fail("widget must call aimborder through buildArgv");
+}
+if (panel.includes("popups.accent") || widget.includes("popups.accent")) {
+  fail("QML must not reference popups.accent");
 }
 const license = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
 if (!license.includes("Copyright (c) 2026 Dylan Coleman")) fail("license copyright mismatch");
