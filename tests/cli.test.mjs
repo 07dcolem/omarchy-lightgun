@@ -11,6 +11,8 @@ const {
   clampWidth,
   plainSnippet,
   driverView,
+  settleStatusError,
+  dismissHeldDriverError,
 } = require("../AimBorderCli.js");
 
 const SAMPLE = `{
@@ -238,6 +240,147 @@ test("buildArgv driver commands stay on the fixed argv list", () => {
   assert.equal(buildArgv("driver", { op: "autostart", state: "/tmp" }), null);
   assert.equal(buildArgv("driver", { op: "exec", command: "mono" }), null);
   assert.equal(buildArgv("driver"), null);
+});
+
+test("a failed driver command survives the following status read", () => {
+  const failed = settleStatusError({
+    kind: "command",
+    exitCode: 1,
+    exitStatus: 0,
+    capped: false,
+    parsedOk: false,
+    errText: "driver folder was not found",
+    driverCommand: true,
+    holdDriverError: false,
+    statusError: "",
+  });
+  assert.equal(failed.applyStatus, false);
+  assert.equal(failed.holdDriverError, true);
+  assert.equal(failed.statusError, "driver folder was not found");
+
+  const status = settleStatusError({
+    kind: "status",
+    exitCode: 0,
+    exitStatus: 0,
+    capped: false,
+    parsedOk: true,
+    errText: "",
+    driverCommand: false,
+    holdDriverError: failed.holdDriverError,
+    statusError: failed.statusError,
+  });
+  assert.equal(status.applyStatus, true);
+  assert.equal(status.holdDriverError, true);
+  assert.equal(status.statusError, "driver folder was not found");
+
+  const stripped = settleStatusError({
+    kind: "command",
+    exitCode: 1,
+    exitStatus: 0,
+    capped: false,
+    parsedOk: false,
+    errText: "<img src=x>",
+    driverCommand: true,
+    holdDriverError: false,
+    statusError: "",
+  });
+  assert.equal(stripped.holdDriverError, true);
+  assert.equal(stripped.statusError.includes("<"), false);
+  assert.equal(stripped.statusError.includes(">"), false);
+  assert.equal(stripped.statusError, "img src=x");
+
+  const blank = settleStatusError({
+    kind: "command",
+    exitCode: 1,
+    exitStatus: 0,
+    driverCommand: true,
+    errText: "<>&",
+  });
+  assert.equal(blank.statusError, "AimBorder command failed.");
+  assert.equal(blank.holdDriverError, true);
+});
+
+test("other command results keep the previous status-error behavior", () => {
+  const failed = settleStatusError({
+    kind: "command",
+    exitCode: 1,
+    exitStatus: 0,
+    capped: false,
+    parsedOk: false,
+    errText: "bad preset",
+    driverCommand: false,
+    holdDriverError: false,
+    statusError: "",
+  });
+  assert.equal(failed.holdDriverError, false);
+  assert.equal(failed.statusError, "bad preset");
+  assert.equal(failed.applyStatus, false);
+
+  const status = settleStatusError({
+    kind: "status",
+    exitCode: 0,
+    exitStatus: 0,
+    capped: false,
+    parsedOk: true,
+    driverCommand: false,
+    holdDriverError: failed.holdDriverError,
+    statusError: failed.statusError,
+  });
+  assert.equal(status.applyStatus, true);
+  assert.equal(status.holdDriverError, false);
+  assert.equal(status.statusError, "");
+
+  const succeeded = settleStatusError({
+    kind: "command",
+    exitCode: 0,
+    exitStatus: 0,
+    driverCommand: true,
+    holdDriverError: true,
+    statusError: "driver folder was not found",
+  });
+  assert.equal(succeeded.statusError, "");
+  assert.equal(succeeded.holdDriverError, false);
+  assert.equal(succeeded.applyStatus, false);
+
+  const timedOut = settleStatusError({
+    kind: "status",
+    exitCode: 124,
+    exitStatus: 0,
+    holdDriverError: true,
+    statusError: "driver folder was not found",
+  });
+  assert.equal(timedOut.statusError, "AimBorder timed out.");
+  assert.equal(timedOut.holdDriverError, false);
+
+  const unreadable = settleStatusError({
+    kind: "status",
+    exitCode: 0,
+    exitStatus: 0,
+    capped: false,
+    parsedOk: false,
+    holdDriverError: true,
+    statusError: "driver folder was not found",
+  });
+  assert.equal(unreadable.statusError, "Could not read AimBorder status.");
+  assert.equal(unreadable.holdDriverError, false);
+
+  const oversized = settleStatusError({
+    kind: "status",
+    exitCode: 0,
+    exitStatus: 0,
+    capped: true,
+    holdDriverError: true,
+    statusError: "driver folder was not found",
+  });
+  assert.equal(oversized.statusError, "AimBorder status was too large.");
+  assert.equal(oversized.holdDriverError, false);
+
+  const dismissed = dismissHeldDriverError(true, "driver folder was not found");
+  assert.equal(dismissed.holdDriverError, false);
+  assert.equal(dismissed.statusError, "");
+  const kept = dismissHeldDriverError(false, "AimBorder timed out.");
+  assert.equal(kept.holdDriverError, false);
+  assert.equal(kept.statusError, "AimBorder timed out.");
 });
 
 test("clampWidth keeps primary and outer widths inside the CLI ranges", () => {

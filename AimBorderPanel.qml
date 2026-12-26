@@ -60,8 +60,10 @@ Panel {
     }
 
     onOpenedChanged: {
-        if (opened && hostWidget)
+        if (opened && hostWidget) {
+            hostWidget.dismissHeldDriverError()
             hostWidget.refreshStatus()
+        }
         if (opened) {
             Qt.callLater(function() {
                 if (panel.opened)

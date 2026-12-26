@@ -216,6 +216,70 @@ function formatWidth(which, value) {
   return width.toFixed(1);
 }
 
+// A failed driver command stays visible across the status read that follows
+// it. The next command replaces that line. Opening the panel clears a held
+// driver error and leaves every other error for the status read to settle.
+function settleStatusError(input) {
+  var kind = input && input.kind;
+  var exitCode = input ? input.exitCode : 0;
+  var exitStatus = input ? input.exitStatus : 0;
+  var capped = !!(input && input.capped);
+  var parsedOk = !!(input && input.parsedOk);
+  var driverCommand = !!(input && input.driverCommand);
+  var hold = !!(input && input.holdDriverError);
+  var previous = input && typeof input.statusError === "string" ? input.statusError : "";
+
+  if (kind === "status" && exitCode === 0 && !capped) {
+    if (parsedOk) {
+      return {
+        statusError: hold ? previous : "",
+        holdDriverError: hold,
+        applyStatus: true
+      };
+    }
+    return {
+      statusError: "Could not read AimBorder status.",
+      holdDriverError: false,
+      applyStatus: false
+    };
+  }
+  if (capped && kind === "status") {
+    return {
+      statusError: "AimBorder status was too large.",
+      holdDriverError: false,
+      applyStatus: false
+    };
+  }
+  if (exitCode === 124) {
+    return {
+      statusError: "AimBorder timed out.",
+      holdDriverError: false,
+      applyStatus: false
+    };
+  }
+  if (exitCode !== 0 || exitStatus !== 0) {
+    var detail = plainSnippet(input ? input.errText : "");
+    return {
+      statusError: detail !== "" ? detail : "AimBorder command failed.",
+      holdDriverError: kind === "command" && driverCommand,
+      applyStatus: false
+    };
+  }
+  return {
+    statusError: "",
+    holdDriverError: false,
+    applyStatus: false
+  };
+}
+
+function dismissHeldDriverError(hold, error) {
+  if (hold === true) return { holdDriverError: false, statusError: "" };
+  return {
+    holdDriverError: false,
+    statusError: typeof error === "string" ? error : ""
+  };
+}
+
 function buildArgv(action, extra) {
   if (action === "status") return TIMEOUT_PREFIX.concat(["status", "--json"]);
   if (SIMPLE_COMMANDS[action] === true) return TIMEOUT_PREFIX.concat([action]);
@@ -267,6 +331,8 @@ if (typeof module !== "undefined" && module.exports) {
     buildArgv: buildArgv,
     clampWidth: clampWidth,
     plainSnippet: plainSnippet,
-    driverView: driverView
+    driverView: driverView,
+    settleStatusError: settleStatusError,
+    dismissHeldDriverError: dismissHeldDriverError
   };
 }

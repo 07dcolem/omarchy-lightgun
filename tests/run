@@ -110,8 +110,20 @@ for (const label of ["Driver", 'label: "Start"', 'label: "Stop"', 'label: "Calib
   if (!panel.includes(label)) fail("panel missing " + label);
 }
 const widget = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8");
-if (!widget.includes('op: "start"') || !widget.includes('op: "stop"') || !widget.includes('op: "calibrate"') || !widget.includes("plainSnippet")) {
+if (!widget.includes('op: "start"') || !widget.includes('op: "stop"') || !widget.includes('op: "calibrate"') || !widget.includes("settleStatusError")) {
   fail("widget must call driver commands through the CLI helper");
+}
+if (!widget.includes("dismissHeldDriverError")) fail("widget must dismiss a held driver error");
+if (!panel.includes("dismissHeldDriverError")) fail("opening the panel must dismiss a held driver error");
+const applyStart = widget.indexOf("function applyStatus");
+const applyEnd = widget.indexOf("function ", applyStart + "function applyStatus".length);
+if (applyStart < 0 || applyEnd < 0) fail("applyStatus missing");
+if (widget.slice(applyStart, applyEnd).includes("statusError")) {
+  fail("applyStatus must not clear a driver command error");
+}
+const cliSource = fs.readFileSync(path.join(root, "AimBorderCli.js"), "utf8");
+if (!cliSource.includes("function plainSnippet") || !cliSource.includes("plainSnippet(input")) {
+  fail("driver command errors must be sanitized before display");
 }
 if (!widget.includes('"/usr/bin/timeout"') && !widget.includes("buildArgv")) {
   fail("widget must call aimborder through buildArgv");

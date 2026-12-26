@@ -27,6 +27,9 @@ BarWidget {
     property var presetNames: []
     property var profileNames: []
     property string statusError: ""
+    // Kept across the status refresh that follows a failed driver command.
+    property bool holdDriverError: false
+    property bool callIsDriver: false
     property bool driverSupported: false
     property string driverLine: "Waiting for AimBorder status."
     property string driverMessage: ""
@@ -115,8 +118,15 @@ BarWidget {
         if (unloaded)
             return
         missingBinary = false
+        holdDriverError = false
         statusError = ""
         refreshStatus()
+    }
+
+    function dismissHeldDriverError() {
+        var next = AimCli.dismissHeldDriverError(holdDriverError, statusError)
+        holdDriverError = next.holdDriverError
+        statusError = next.statusError
     }
 
     function toggleBorder() {
@@ -251,6 +261,7 @@ BarWidget {
         exitHandled = false
         callSerial += 1
         currentKind = kind
+        callIsDriver = kind === "command" && argv.length > 5 && argv[5] === "driver"
         cliProc.command = argv
         cliProc.running = true
     }
@@ -281,10 +292,12 @@ BarWidget {
         var text = outBuf
         var errText = errBuf
         var capped = streamCapped
+        var driverCommand = callIsDriver
         currentKind = ""
         outBuf = ""
         errBuf = ""
         streamCapped = false
+        callIsDriver = false
         if (unloaded)
             return
 
@@ -292,22 +305,29 @@ BarWidget {
             markMissing()
             return
         }
+        var parsedOk = false
+        var parsedStatus = null
         if (kind === "status" && exitCode === 0 && !capped) {
             var parsed = AimCli.parseStatusJson(text)
-            if (parsed.ok)
-                applyStatus(parsed.status)
-            else
-                statusError = "Could not read AimBorder status."
-        } else if (capped && kind === "status") {
-            statusError = "AimBorder status was too large."
-        } else if (exitCode === 124) {
-            statusError = "AimBorder timed out."
-        } else if (exitCode !== 0 || exitStatus !== 0) {
-            var detail = AimCli.plainSnippet(errText)
-            statusError = detail !== "" ? detail : "AimBorder command failed."
-        } else {
-            statusError = ""
+            parsedOk = parsed.ok === true
+            if (parsedOk)
+                parsedStatus = parsed.status
         }
+        var settled = AimCli.settleStatusError({
+            kind: kind,
+            exitCode: exitCode,
+            exitStatus: exitStatus,
+            capped: capped,
+            parsedOk: parsedOk,
+            errText: errText,
+            driverCommand: driverCommand,
+            holdDriverError: holdDriverError,
+            statusError: statusError
+        })
+        holdDriverError = settled.holdDriverError
+        statusError = settled.statusError
+        if (settled.applyStatus && parsedStatus)
+            applyStatus(parsedStatus)
 
         if (kind === "command" && !missingBinary)
             wantStatus = commandQueue.length === 0 || wantStatus
@@ -320,13 +340,13 @@ BarWidget {
         borderVisible = false
         commandQueue = []
         wantStatus = false
+        holdDriverError = false
         statusError = ""
     }
 
     function applyStatus(status) {
         missingBinary = false
         statusReady = true
-        statusError = ""
         daemonRunning = status.running === true
         borderVisible = status.visible === true
         aspectLabel = status.aspect === "4:3" ? "4:3" : "16:9"

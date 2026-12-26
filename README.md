@@ -30,7 +30,7 @@ The Driver section shows whether the driver is stopped, running, calibrating, or
 
 These controls work with the Sinden Lightgun Linux driver. Calibration hides AimBorder's border until it finishes, then restores the border that was showing, including its aspect. If the driver was already running, it is stopped for calibration and started again afterwards. If it was stopped, it stays stopped. Auto-start with games starts the driver when per-game auto-show turns the border on. Closing the game does not stop the driver.
 
-An older `aimborder` that does not report driver status shows a short note and hides these buttons. If the driver folder cannot be found, or a command fails, the panel shows that message as plain text.
+An older `aimborder` that does not report driver status shows a short note and hides these buttons. If the driver folder cannot be found, or a command fails, the panel shows that message as plain text. A failed Start, Stop, Calibrate, or Auto-start command stays on that line until the next command or until the panel is opened again. The following status read still updates the other lines.
 
 ## Develop
 
