@@ -1,0 +1,196 @@
+"use strict";
+
+// Pure helpers for the AimBorder bar widget. No QML imports.
+// Node tests load this file through module.exports. Quickshell imports
+// the top-level functions. Nothing here reads the environment or spawns.
+
+var MAX_STATUS_BYTES = 65536;
+var NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
+var MONITOR_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+var COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+var DECIMAL_RE = /^[0-9]+(\.[0-9]+)?$/;
+var TIMEOUT_PREFIX = ["/usr/bin/timeout", "-k", "2", "5", "aimborder"];
+var SIMPLE_COMMANDS = {
+  toggle: true,
+  cycle: true,
+  show: true,
+  hide: true,
+  reload: true
+};
+var MAX_NAMES = 32;
+
+function isValidName(name) {
+  if (typeof name !== "string") return false;
+  if (name.length < 1 || name.length > 64) return false;
+  if (name.charAt(0) === "-") return false;
+  return NAME_RE.test(name);
+}
+
+function utf8ByteLength(text) {
+  var bytes = 0;
+  for (var i = 0; i < text.length; i++) {
+    var code = text.charCodeAt(i);
+    if (code >= 0xD800 && code <= 0xDBFF) {
+      bytes += 4;
+      i += 1;
+    } else if (code <= 0x7F) {
+      bytes += 1;
+    } else if (code <= 0x7FF) {
+      bytes += 2;
+    } else {
+      bytes += 3;
+    }
+    if (bytes > MAX_STATUS_BYTES) return bytes;
+  }
+  return bytes;
+}
+
+function clampWidth(which, value) {
+  var min;
+  if (which === "primary") min = 0.5;
+  else if (which === "outer") min = 0;
+  else return null;
+
+  var n;
+  if (typeof value === "number") n = value;
+  else if (typeof value === "string" && DECIMAL_RE.test(value)) n = Number(value);
+  else return null;
+  if (!isFinite(n)) return null;
+
+  var clamped = Math.min(10, Math.max(min, n));
+  var rounded = Math.round(clamped * 10) / 10;
+  if (rounded < min) rounded = min;
+  if (rounded > 10) rounded = 10;
+  return rounded;
+}
+
+function asBool(value, fallback) {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function asAspect(value) {
+  return value === "16:9" || value === "4:3" ? value : "16:9";
+}
+
+function asColor(value, fallback) {
+  return typeof value === "string" && COLOR_RE.test(value) ? value : fallback;
+}
+
+function asNameOrNull(value) {
+  return isValidName(value) ? value : null;
+}
+
+function asMonitor(value) {
+  return typeof value === "string" && MONITOR_RE.test(value) ? value : "focused";
+}
+
+function asNameList(value) {
+  if (!Array.isArray(value)) return [];
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < value.length; i++) {
+    var name = value[i];
+    if (!isValidName(name) || seen[name]) continue;
+    seen[name] = true;
+    out.push(name);
+    if (out.length >= MAX_NAMES) break;
+  }
+  return out;
+}
+
+function asImagePath(value) {
+  if (value === null || typeof value === "undefined") return null;
+  if (typeof value !== "string") return null;
+  if (value.length < 1 || value.length > 4096) return null;
+  if (/[\u0000-\u001F\u007F<>&]/.test(value)) return null;
+  return value;
+}
+
+function widthOrDefault(which, value, fallback) {
+  var width = clampWidth(which, value);
+  return width === null ? fallback : width;
+}
+
+function parseStatusJson(input) {
+  if (typeof input !== "string") return { ok: false, error: "malformed" };
+  if (utf8ByteLength(input) > MAX_STATUS_BYTES) return { ok: false, error: "oversized" };
+
+  var data;
+  try {
+    data = JSON.parse(input);
+  } catch (e) {
+    return { ok: false, error: "malformed" };
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    return { ok: false, error: "malformed" };
+  }
+
+  return {
+    ok: true,
+    status: {
+      running: asBool(data.running, false),
+      visible: asBool(data.visible, false),
+      aspect: asAspect(data.aspect),
+      preset: asNameOrNull(data.preset),
+      profile: asNameOrNull(data.profile),
+      monitor: asMonitor(data.monitor),
+      primary_color: asColor(data.primary_color, "#FFFFFF"),
+      primary_width: widthOrDefault("primary", data.primary_width, 2),
+      outer_enabled: asBool(data.outer_enabled, true),
+      outer_color: asColor(data.outer_color, "#000000"),
+      outer_width: widthOrDefault("outer", data.outer_width, 3),
+      image_path: asImagePath(data.image_path),
+      auto_enabled: asBool(data.auto_enabled, false),
+      auto_matched: asBool(data.auto_matched, false),
+      presets: asNameList(data.presets),
+      profiles: asNameList(data.profiles)
+    }
+  };
+}
+
+function formatWidth(which, value) {
+  var width = clampWidth(which, value);
+  if (width === null) return null;
+  return width.toFixed(1);
+}
+
+function buildArgv(action, extra) {
+  if (action === "status") return TIMEOUT_PREFIX.concat(["status", "--json"]);
+  if (SIMPLE_COMMANDS[action] === true) return TIMEOUT_PREFIX.concat([action]);
+
+  if (action === "preset" || action === "profile") {
+    var name = extra && extra.name;
+    if (!isValidName(name)) return null;
+    return TIMEOUT_PREFIX.concat([action, name]);
+  }
+
+  if (action !== "set" || !extra || typeof extra.key !== "string") return null;
+
+  if (extra.key === "aspect") {
+    if (extra.value !== "16:9" && extra.value !== "4:3") return null;
+    return TIMEOUT_PREFIX.concat(["set", "--aspect", extra.value]);
+  }
+  if (extra.key === "auto" || extra.key === "outer-enabled") {
+    if (typeof extra.value !== "boolean") return null;
+    var flag = extra.key === "auto" ? "--auto" : "--outer-enabled";
+    return TIMEOUT_PREFIX.concat(["set", flag, extra.value ? "true" : "false"]);
+  }
+  if (extra.key === "primary-width" || extra.key === "outer-width") {
+    var which = extra.key === "primary-width" ? "primary" : "outer";
+    var text = formatWidth(which, extra.value);
+    if (text === null || text.charAt(0) === "-") return null;
+    var widthFlag = extra.key === "primary-width" ? "--primary-width" : "--outer-width";
+    return TIMEOUT_PREFIX.concat(["set", widthFlag, text]);
+  }
+  return null;
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    MAX_STATUS_BYTES: MAX_STATUS_BYTES,
+    parseStatusJson: parseStatusJson,
+    isValidName: isValidName,
+    buildArgv: buildArgv,
+    clampWidth: clampWidth
+  };
+}

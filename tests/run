@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Static checks and unit tests for the AimBorder plugin tree.
+set -euo pipefail
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd -- "$root"
+
+if ! command -v node >/dev/null 2>&1; then
+  printf 'node is required to test AimBorder\n' >&2
+  exit 1
+fi
+
+node <<'NODE'
+const fs = require("fs");
+const path = require("path");
+
+const root = process.cwd();
+const manifestPath = path.join(root, "manifest.json");
+const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
+if (manifest.id !== "io.github.07dcolem.aimborder") fail("unexpected plugin id");
+if (manifest.name !== "AimBorder") fail("unexpected plugin name");
+if (manifest.version !== "0.1.0") fail("unexpected version");
+if (manifest.license !== "MIT") fail("unexpected license");
+if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
+  fail("kinds must be only bar-widget");
+}
+if (!manifest.entryPoints || manifest.entryPoints.barWidget !== "BarWidget.qml") {
+  fail("barWidget entry point must be BarWidget.qml");
+}
+if (!manifest.barWidget || manifest.barWidget.displayName !== "AimBorder") {
+  fail("bar widget display name must be AimBorder");
+}
+if (manifest.barWidget.allowMultiple !== false) fail("allowMultiple must be false");
+const rawManifest = fs.readFileSync(manifestPath, "utf8");
+if (rawManifest.includes("Sinden") || rawManifest.includes("IpcHandler") || rawManifest.includes("service")) {
+  fail("manifest contains a forbidden token");
+}
+
+const required = [
+  "manifest.json",
+  "AimBorderCli.js",
+  "BarWidget.qml",
+  "AimBorderPanel.qml",
+  "README.md",
+  "LICENSE",
+  "tests/cli.test.mjs",
+  "tests/run",
+];
+for (const rel of required) {
+  if (!fs.existsSync(path.join(root, rel))) fail("missing " + rel);
+}
+
+const forbidden = [
+  "TextField",
+  "TextInput",
+  "TextEdit",
+  "TextArea",
+  "IpcHandler",
+  "WlrLayer",
+  "ScreenMoveRemap",
+  "bash -c",
+  "wl-paste",
+  "execDetached",
+  "pkexec",
+  "sudo",
+  "Sinden",
+];
+const scanExt = new Set([".qml", ".js", ".mjs", ".json"]);
+
+function walk(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === ".git") continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) fail("symlink found: " + full);
+    if (entry.isDirectory()) {
+      walk(full);
+      continue;
+    }
+    if (!entry.isFile()) fail("unexpected file type: " + full);
+    const rel = path.relative(root, full);
+    const mode = fs.statSync(full).mode;
+    if ((mode & 0o111) !== 0 && rel !== "tests/run") fail("unexpected executable: " + rel);
+    if (entry.name === "CLAUDE.md" || entry.name === "AGENTS.md" || entry.name === ".claude") {
+      fail("agent control file: " + rel);
+    }
+    if (!scanExt.has(path.extname(entry.name))) continue;
+    const text = fs.readFileSync(full, "utf8");
+    for (const token of forbidden) {
+      if (text.includes(token)) fail(rel + " contains " + token);
+    }
+  }
+}
+
+walk(root);
+
+const panel = fs.readFileSync(path.join(root, "AimBorderPanel.qml"), "utf8");
+if (!panel.includes("manageIpc: false")) fail("panel must set manageIpc: false");
+if (!panel.includes('textFormat: Text.PlainText')) fail("panel must force plain text");
+const widget = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8");
+if (!widget.includes('"/usr/bin/timeout"') && !widget.includes("buildArgv")) {
+  fail("widget must call aimborder through buildArgv");
+}
+const license = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
+if (!license.includes("Copyright (c) 2026 Dylan Coleman")) fail("license copyright mismatch");
+const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+if (!readme.includes("not affiliated")) fail("readme must include the non-affiliation note");
+NODE
+
+link=$(find -P "$root" -path "$root/.git" -prune -o -type l -print)
+if [[ -n "$link" ]]; then
+  printf 'refusing symlinks:\n%s\n' "$link" >&2
+  exit 1
+fi
+
+node --test tests/cli.test.mjs
+
+if command -v omarchy >/dev/null 2>&1; then
+  omarchy plugin validate "$root"
+else
+  printf 'omarchy is not installed; skipped plugin validate\n' >&2
+fi

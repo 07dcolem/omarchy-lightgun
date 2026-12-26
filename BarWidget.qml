@@ -1,0 +1,444 @@
+import QtQuick
+import Quickshell.Io
+import qs.Ui
+import qs.Commons
+import qs.Commons as Commons
+import "AimBorderCli.js" as AimCli
+
+BarWidget {
+    id: root
+
+    readonly property int streamCap: 65536
+
+    property bool unloaded: false
+    property bool missingBinary: false
+    property bool statusReady: false
+    property bool borderVisible: false
+    property bool daemonRunning: false
+    property string aspectLabel: "16:9"
+    property string presetName: ""
+    property string profileName: ""
+    property string monitorName: "focused"
+    property bool autoEnabled: false
+    property bool autoMatched: false
+    property bool outerEnabled: true
+    property real primaryWidth: 2
+    property real outerWidth: 3
+    property var presetNames: []
+    property var profileNames: []
+    property string statusError: ""
+
+    property var commandQueue: []
+    property bool wantStatus: false
+    property string currentKind: ""
+    property string outBuf: ""
+    property string errBuf: ""
+    property bool streamCapped: false
+    property bool exitHandled: true
+    property int callSerial: 0
+    property int settledSerial: 0
+    property string pendingPanel: ""
+
+    readonly property bool opened: panelLoader.item !== null && panelLoader.item.opened
+    readonly property bool popoutSwitchClosing: panelLoader.item !== null && panelLoader.item.popoutSwitchClosing
+
+    readonly property string buttonLabel: {
+        if (missingBinary)
+            return vertical ? "?" : "Aim?"
+        if (vertical)
+            return borderVisible ? "AB" : "ab"
+        return borderVisible ? "AIM" : "aim"
+    }
+
+    readonly property string tooltipMessage: {
+        if (missingBinary)
+            return "AimBorder is not on PATH. Install aimborder, for example at ~/.local/bin/aimborder."
+        if (!statusReady)
+            return "AimBorder. Left-click opens settings."
+        if (borderVisible)
+            return "AimBorder on (" + aspectLabel + "). Left-click settings, right-click hides, middle-click cycles aspect."
+        return "AimBorder off. Left-click settings, right-click shows, middle-click cycles aspect."
+    }
+
+    readonly property string summaryLine: {
+        if (!statusReady)
+            return "Waiting for AimBorder status."
+        var presetBit = presetName === "" ? "Preset none" : ("Preset " + presetName)
+        var profileBit = profileName === "" ? "Profile none" : ("Profile " + profileName)
+        var autoBit = !autoEnabled ? "Auto off" : (autoMatched ? "Auto-matched yes" : "Auto-matched no")
+        return "Aspect " + aspectLabel
+                + " · " + presetBit
+                + " · " + profileBit
+                + " · Monitor " + monitorName
+                + " · " + autoBit
+    }
+
+    function open() {
+        showPanel("open")
+    }
+
+    function close() {
+        if (panelLoader.item)
+            panelLoader.item.close()
+    }
+
+    function togglePanel() {
+        showPanel("toggle")
+    }
+
+    function closeForPopoutSwitch() {
+        if (panelLoader.item)
+            panelLoader.item.closeForPopoutSwitch()
+    }
+
+    function showPanel(action) {
+        if (panelLoader.item) {
+            if (action === "open")
+                panelLoader.item.open()
+            else if (action === "toggle")
+                panelLoader.item.toggle()
+            return
+        }
+        pendingPanel = action
+        panelLoader.active = true
+    }
+
+    function refreshStatus() {
+        if (unloaded)
+            return
+        wantStatus = true
+        pump()
+    }
+
+    function retryStatus() {
+        if (unloaded)
+            return
+        missingBinary = false
+        statusError = ""
+        refreshStatus()
+    }
+
+    function toggleBorder() {
+        runCommand(AimCli.buildArgv("toggle"))
+    }
+
+    function cycleBorder() {
+        runCommand(AimCli.buildArgv("cycle"))
+    }
+
+    function reloadConfig() {
+        runCommand(AimCli.buildArgv("reload"))
+    }
+
+    function applyPreset(name) {
+        runCommand(AimCli.buildArgv("preset", { name: name }))
+    }
+
+    function applyProfile(name) {
+        runCommand(AimCli.buildArgv("profile", { name: name }))
+    }
+
+    function setAspect(value) {
+        runCommand(AimCli.buildArgv("set", { key: "aspect", value: value }))
+    }
+
+    function setAuto(on) {
+        runCommand(AimCli.buildArgv("set", { key: "auto", value: on === true }))
+    }
+
+    function setOuter(on) {
+        runCommand(AimCli.buildArgv("set", { key: "outer-enabled", value: on === true }))
+    }
+
+    function stepWidth(which, delta) {
+        var current = which === "primary" ? primaryWidth : which === "outer" ? outerWidth : NaN
+        var next = AimCli.clampWidth(which, current + delta)
+        if (next === null || next === current)
+            return
+        var key = which === "primary" ? "primary-width" : which === "outer" ? "outer-width" : ""
+        runCommand(AimCli.buildArgv("set", { key: key, value: next }))
+    }
+
+    function cycleAspectMode() {
+        if (missingBinary || unloaded)
+            return
+        if (!statusReady || !borderVisible) {
+            runCommand(AimCli.buildArgv("set", { key: "aspect", value: "16:9" }))
+            runCommand(AimCli.buildArgv("show"))
+            return
+        }
+        if (aspectLabel === "16:9") {
+            runCommand(AimCli.buildArgv("set", { key: "aspect", value: "4:3" }))
+            return
+        }
+        runCommand(AimCli.buildArgv("hide"))
+    }
+
+    function argvSafe(argv) {
+        if (!argv || argv.length < 6)
+            return false
+        var i
+        for (i = 0; i < argv.length; i++) {
+            if (typeof argv[i] !== "string")
+                return false
+            if (argv[i].length < 1 || argv[i].indexOf("\n") !== -1 || argv[i].indexOf("\r") !== -1)
+                return false
+            if (argv[i].indexOf("\0") !== -1 || argv[i].indexOf(" ") !== -1)
+                return false
+        }
+        return argv[0] === "/usr/bin/timeout"
+                && argv[1] === "-k"
+                && argv[2] === "2"
+                && argv[3] === "5"
+                && argv[4] === "aimborder"
+    }
+
+    function runCommand(argv) {
+        if (unloaded || missingBinary || !argvSafe(argv))
+            return
+        var next = commandQueue.slice()
+        next.push(argv)
+        commandQueue = next
+        pump()
+    }
+
+    function pump() {
+        if (unloaded || cliProc.running || currentKind !== "")
+            return
+        if (commandQueue.length > 0) {
+            if (missingBinary) {
+                commandQueue = []
+                return
+            }
+            var nextQueue = commandQueue.slice()
+            var argv = nextQueue.shift()
+            commandQueue = nextQueue
+            beginCall("command", argv)
+            return
+        }
+        if (wantStatus) {
+            wantStatus = false
+            beginCall("status", AimCli.buildArgv("status"))
+        }
+    }
+
+    function beginCall(kind, argv) {
+        if (!argvSafe(argv))
+            return
+        outBuf = ""
+        errBuf = ""
+        streamCapped = false
+        exitHandled = false
+        callSerial += 1
+        currentKind = kind
+        cliProc.command = argv
+        cliProc.running = true
+    }
+
+    function capture(which, line) {
+        if (streamCapped || typeof line !== "string")
+            return
+        var current = which === "out" ? outBuf : errBuf
+        var addition = current.length > 0 ? ("\n" + line) : line
+        if (current.length + addition.length > streamCap) {
+            streamCapped = true
+            if (which === "out")
+                outBuf = (current + addition).slice(0, streamCap)
+            return
+        }
+        if (which === "out")
+            outBuf = current + addition
+        else
+            errBuf = current + addition
+    }
+
+    function finishCall(exitCode, exitStatus) {
+        if (exitHandled)
+            return
+        exitHandled = true
+        settledSerial = callSerial
+        var kind = currentKind
+        var text = outBuf
+        var capped = streamCapped
+        currentKind = ""
+        outBuf = ""
+        errBuf = ""
+        streamCapped = false
+        if (unloaded)
+            return
+
+        if (exitCode === 127) {
+            markMissing()
+            return
+        }
+        if (kind === "status" && exitCode === 0 && !capped) {
+            var parsed = AimCli.parseStatusJson(text)
+            if (parsed.ok)
+                applyStatus(parsed.status)
+            else
+                statusError = "Could not read AimBorder status."
+        } else if (capped && kind === "status") {
+            statusError = "AimBorder status was too large."
+        } else if (exitCode === 124) {
+            statusError = "AimBorder timed out."
+        } else if (exitCode !== 0 || exitStatus !== 0) {
+            statusError = "AimBorder command failed."
+        } else {
+            statusError = ""
+        }
+
+        if (kind === "command" && !missingBinary)
+            wantStatus = commandQueue.length === 0 || wantStatus
+        pump()
+    }
+
+    function markMissing() {
+        missingBinary = true
+        statusReady = false
+        borderVisible = false
+        commandQueue = []
+        wantStatus = false
+        statusError = ""
+    }
+
+    function applyStatus(status) {
+        missingBinary = false
+        statusReady = true
+        statusError = ""
+        daemonRunning = status.running === true
+        borderVisible = status.visible === true
+        aspectLabel = status.aspect === "4:3" ? "4:3" : "16:9"
+        presetName = status.preset === null ? "" : status.preset
+        profileName = status.profile === null ? "" : status.profile
+        monitorName = status.monitor
+        autoEnabled = status.auto_enabled === true
+        autoMatched = status.auto_matched === true
+        outerEnabled = status.outer_enabled === true
+        primaryWidth = status.primary_width
+        outerWidth = status.outer_width
+        presetNames = status.presets
+        profileNames = status.profiles
+    }
+
+    function stopCli() {
+        unloaded = true
+        commandQueue = []
+        wantStatus = false
+        pendingPanel = ""
+        if (cliProc.running) {
+            if (typeof cliProc.signal === "function")
+                cliProc.signal(15)
+            cliProc.running = false
+        }
+    }
+
+    implicitWidth: button.implicitWidth
+    implicitHeight: button.implicitHeight
+
+    WidgetButton {
+        id: button
+        bar: root.bar
+        text: root.buttonLabel
+        tooltipText: root.tooltipMessage
+        onPressed: function(mouseButton) {
+            if (mouseButton === Qt.LeftButton)
+                root.togglePanel()
+            else if (mouseButton === Qt.RightButton)
+                root.toggleBorder()
+            else if (mouseButton === Qt.MiddleButton)
+                root.cycleAspectMode()
+        }
+    }
+
+    Rectangle {
+        anchors.left: button.left
+        anchors.top: button.top
+        anchors.bottom: button.bottom
+        width: 3
+        visible: !root.vertical && (root.missingBinary || root.borderVisible)
+        color: Commons.Color.popups.accent
+        z: 2
+    }
+
+    Rectangle {
+        anchors.left: button.left
+        anchors.right: button.right
+        anchors.bottom: button.bottom
+        height: 3
+        visible: root.vertical && (root.missingBinary || root.borderVisible)
+        color: Commons.Color.popups.accent
+        z: 2
+    }
+
+    Loader {
+        id: panelLoader
+        active: false
+        source: "AimBorderPanel.qml"
+        onLoaded: {
+            if (item === null)
+                return
+            if (root.pendingPanel === "open")
+                item.open()
+            else if (root.pendingPanel === "toggle")
+                item.toggle()
+            root.pendingPanel = ""
+        }
+    }
+
+    Binding {
+        target: panelLoader.item
+        property: "bar"
+        value: root.bar
+        when: panelLoader.item !== null
+    }
+    Binding {
+        target: panelLoader.item
+        property: "settings"
+        value: root.settings
+        when: panelLoader.item !== null
+    }
+    Binding {
+        target: panelLoader.item
+        property: "anchorItem"
+        value: button
+        when: panelLoader.item !== null
+    }
+    Binding {
+        target: panelLoader.item
+        property: "hostWidget"
+        value: root
+        when: panelLoader.item !== null
+    }
+
+    Process {
+        id: cliProc
+        stdout: SplitParser {
+            onRead: function(data) {
+                root.capture("out", data)
+            }
+        }
+        stderr: SplitParser {
+            onRead: function(data) {
+                root.capture("err", data)
+            }
+        }
+        onExited: function(exitCode, exitStatus) {
+            root.finishCall(exitCode, exitStatus)
+        }
+        onRunningChanged: {
+            if (cliProc.running || root.currentKind === "")
+                return
+            var serial = root.callSerial
+            Qt.callLater(function() {
+                if (root.settledSerial === serial || root.callSerial !== serial)
+                    return
+                if (root.exitHandled || root.currentKind === "")
+                    return
+                root.finishCall(127, 1)
+            })
+        }
+    }
+
+    Component.onCompleted: refreshStatus()
+    Component.onDestruction: stopCli()
+}
