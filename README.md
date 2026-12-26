@@ -4,13 +4,13 @@ AimBorder is a thin Omarchy 4 bar widget for the standalone `aimborder` program.
 
 AimBorder is for lightgun games, including games played with Sinden lightguns. This plugin is not affiliated with Sinden Technology or its products.
 
-Plugin id: `io.github.07dcolem.aimborder`. Version 0.1.2.
+Plugin id: `io.github.07dcolem.aimborder`. Version 0.1.3.
 
 ## What you need
 
 The `aimborder` program has to be on `PATH` before the widget can change anything. A typical install puts it at `~/.local/bin/aimborder`. If the program is missing, the bar button and the panel say so and offer Retry. They do not keep polling.
 
-This plugin does not install `aimborder`, and it does not change Hyprland or shell settings.
+This plugin does not install `aimborder` or the lightgun driver, and it does not change Hyprland or shell settings.
 
 ## Bar button
 
@@ -22,7 +22,15 @@ The button shows a crosshair icon. An accent stripe marks an active border and t
 
 ## Quick settings
 
-The panel can turn the border on or off, cycle styles, pick 16:9 or 4:3, apply a preset, apply a profile (`default` restores the base config), toggle auto mode, toggle the outer border, step the primary and outer widths, and reload config. Escape closes the panel.
+The panel can turn the border on or off, cycle styles, start or stop the lightgun driver, calibrate it, turn on auto-start with games, pick 16:9 or 4:3, apply a preset, apply a profile (`default` restores the base config), toggle auto mode, toggle the outer border, step the primary and outer widths, and reload config. Escape closes the panel. The list scrolls, and keyboard focus keeps the focused control on screen.
+
+## Lightgun driver
+
+The Driver section shows whether the driver is stopped, running, calibrating, or unavailable. Start, Stop, Calibrate, and Auto-start driver with games call `aimborder`. The panel does not launch the driver itself, and it does not send a folder or a command. The driver folder is `[driver] path` in the AimBorder config file.
+
+These controls work with the Sinden Lightgun Linux driver. Calibration hides AimBorder's border until it finishes, then restores the border that was showing, including its aspect. If the driver was already running, it is stopped for calibration and started again afterwards. If it was stopped, it stays stopped. Auto-start with games starts the driver when per-game auto-show turns the border on. Closing the game does not stop the driver.
+
+An older `aimborder` that does not report driver status shows a short note and hides these buttons. If the driver folder cannot be found, or a command fails, the panel shows that message as plain text.
 
 ## Develop
 

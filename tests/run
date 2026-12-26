@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.aimborder") fail("unexpected plugin id");
 if (manifest.name !== "AimBorder") fail("unexpected plugin name");
-if (manifest.version !== "0.1.2") fail("unexpected version");
+if (manifest.version !== "0.1.3") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -106,7 +106,13 @@ if (!panel.includes('textFormat: Text.PlainText')) fail("panel must force plain 
 if (!panel.includes("KeyboardPanel {")) fail("panel must host a KeyboardPanel");
 if (!panel.includes("open: panel.opened")) fail("KeyboardPanel open must bind panel.opened");
 if (!panel.includes("anchorItem: panel.anchorItem")) fail("KeyboardPanel must anchor to panel.anchorItem");
+for (const label of ["Driver", 'label: "Start"', 'label: "Stop"', 'label: "Calibrate"', "Auto-start driver with games", "revealControl"]) {
+  if (!panel.includes(label)) fail("panel missing " + label);
+}
 const widget = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8");
+if (!widget.includes('op: "start"') || !widget.includes('op: "stop"') || !widget.includes('op: "calibrate"') || !widget.includes("plainSnippet")) {
+  fail("widget must call driver commands through the CLI helper");
+}
 if (!widget.includes('"/usr/bin/timeout"') && !widget.includes("buildArgv")) {
   fail("widget must call aimborder through buildArgv");
 }

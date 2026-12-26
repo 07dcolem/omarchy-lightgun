@@ -40,6 +40,25 @@ Panel {
         close()
     }
 
+    function revealControl(item) {
+        if (!item || !scroller.contentItem)
+            return
+        var pos = item.mapToItem(scroller.contentItem, 0, 0)
+        if (!pos || pos.y === undefined)
+            return
+        var margin = 8
+        var top = pos.y - margin
+        var bottom = pos.y + item.height + margin
+        var viewTop = scroller.contentY
+        var viewBottom = viewTop + scroller.height
+        if (top < viewTop)
+            scroller.contentY = Math.max(0, top)
+        else if (bottom > viewBottom) {
+            var maxY = Math.max(0, scroller.contentHeight - scroller.height)
+            scroller.contentY = Math.min(maxY, Math.max(0, bottom - scroller.height))
+        }
+    }
+
     onOpenedChanged: {
         if (opened && hostWidget)
             hostWidget.refreshStatus()
@@ -165,6 +184,65 @@ Panel {
                                 onActivated: {
                                     if (panel.hostWidget)
                                         panel.hostWidget.reloadConfig()
+                                }
+                            }
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: "Driver"
+                            textFormat: Text.PlainText
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 12
+                        }
+                        Text {
+                            width: parent.width
+                            text: panel.hostWidget ? panel.hostWidget.driverLine : "Waiting for AimBorder status."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Text {
+                            width: parent.width
+                            visible: panel.hostWidget !== null && panel.hostWidget.driverMessage !== ""
+                            text: panel.hostWidget ? panel.hostWidget.driverMessage : ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            visible: panel.hostWidget !== null && panel.hostWidget.driverSupported
+                            ActionButton {
+                                label: "Start"
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.startDriver()
+                                }
+                            }
+                            ActionButton {
+                                label: "Stop"
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.stopDriver()
+                                }
+                            }
+                            ActionButton {
+                                label: "Calibrate"
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.calibrateDriver()
+                                }
+                            }
+                            ActionButton {
+                                label: "Auto-start driver with games"
+                                selected: panel.hostWidget !== null && panel.hostWidget.driverAutostart
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.setDriverAutostart(!(panel.hostWidget.driverAutostart === true))
                                 }
                             }
                         }
@@ -335,6 +413,10 @@ Panel {
         Accessible.name: label
         Accessible.role: Accessible.Button
         activeFocusOnTab: true
+        onActiveFocusChanged: {
+            if (activeFocus)
+                panel.revealControl(action)
+        }
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
                 action.activated()

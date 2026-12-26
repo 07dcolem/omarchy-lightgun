@@ -9,6 +9,8 @@ const {
   isValidName,
   buildArgv,
   clampWidth,
+  plainSnippet,
+  driverView,
 } = require("../AimBorderCli.js");
 
 const SAMPLE = `{
@@ -52,6 +54,10 @@ test("parseStatusJson accepts the status contract", () => {
     auto_matched: false,
     presets: ["default", "blue", "big", "thin-no-outer", "thin-with-outer", "evening"],
     profiles: [],
+    driver_supported: false,
+    driver_state: "",
+    driver_autostart: false,
+    driver_message: "",
   });
 });
 
@@ -156,6 +162,82 @@ test("buildArgv returns timeout-wrapped argv and never a shell string", () => {
   assert.equal(buildArgv("set", { key: "primary-width", value: "nope" }), null);
   assert.equal(buildArgv("set", { key: "command", value: "reload" }), null);
   assert.equal(buildArgv("bash"), null);
+});
+
+test("parseStatusJson keeps an older status report without driver controls", () => {
+  const parsed = parseStatusJson(SAMPLE);
+  assert.equal(parsed.status.driver_supported, false);
+  const view = driverView(parsed.status);
+  assert.equal(view.supported, false);
+  assert.equal(view.line, "This AimBorder build does not report the lightgun driver.");
+  assert.equal(view.message, "");
+});
+
+test("parseStatusJson accepts a driver object and strips its message", () => {
+  const raw = JSON.parse(SAMPLE);
+  raw.driver = {
+    state: "unavailable",
+    autostart: true,
+    message: "No lightgun driver found.\n<script>alert(1)</script>",
+  };
+  const parsed = parseStatusJson(JSON.stringify(raw));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.status.driver_supported, true);
+  assert.equal(parsed.status.driver_state, "unavailable");
+  assert.equal(parsed.status.driver_autostart, true);
+  assert.equal(parsed.status.driver_message.includes("<"), false);
+  assert.equal(parsed.status.driver_message.includes(">"), false);
+  assert.equal(parsed.status.driver_message.includes("\n"), false);
+  const view = driverView(parsed.status);
+  assert.equal(view.supported, true);
+  assert.equal(view.line, "Driver unavailable.");
+  assert.equal(view.autostart, true);
+
+  raw.driver = { state: "running", autostart: false, message: "" };
+  assert.equal(driverView(parseStatusJson(JSON.stringify(raw)).status).line, "Driver running.");
+  raw.driver = { state: "stopped", autostart: false, message: "" };
+  assert.equal(driverView(parseStatusJson(JSON.stringify(raw)).status).line, "Driver stopped.");
+  raw.driver = { state: "calibrating", autostart: false, message: "Hold left." };
+  const calibrating = driverView(parseStatusJson(JSON.stringify(raw)).status);
+  assert.equal(calibrating.line, "Driver calibrating.");
+  assert.equal(calibrating.message, "Hold left.");
+
+  raw.driver = "running";
+  assert.equal(parseStatusJson(JSON.stringify(raw)).status.driver_supported, false);
+  raw.driver = ["running"];
+  assert.equal(parseStatusJson(JSON.stringify(raw)).status.driver_supported, false);
+  raw.driver = { state: "launch", autostart: "yes", message: 4 };
+  const odd = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(odd.driver_supported, true);
+  assert.equal(odd.driver_state, "unavailable");
+  assert.equal(odd.driver_autostart, false);
+  assert.equal(odd.driver_message, "");
+});
+
+test("plainSnippet bounds command errors and drops markup", () => {
+  assert.equal(plainSnippet("aimborder: driver path is invalid"), "aimborder: driver path is invalid");
+  assert.equal(plainSnippet("bad\r\n<img src=x>"), "bad img src=x");
+  assert.equal(plainSnippet("x".repeat(300)).length, 240);
+  assert.equal(plainSnippet(null), "");
+});
+
+test("buildArgv driver commands stay on the fixed argv list", () => {
+  assert.deepEqual(buildArgv("driver", { op: "start", path: "/tmp/driver" }), TIMEOUT.concat(["driver", "start"]));
+  assert.deepEqual(buildArgv("driver", { op: "stop" }), TIMEOUT.concat(["driver", "stop"]));
+  assert.deepEqual(buildArgv("driver", { op: "calibrate" }), TIMEOUT.concat(["driver", "calibrate"]));
+  assert.deepEqual(buildArgv("driver", { op: "status" }), TIMEOUT.concat(["driver", "status"]));
+  assert.deepEqual(
+    buildArgv("driver", { op: "autostart", state: "on", path: "/tmp/driver" }),
+    TIMEOUT.concat(["driver", "autostart", "on"]),
+  );
+  assert.deepEqual(
+    buildArgv("driver", { op: "autostart", state: "off" }),
+    TIMEOUT.concat(["driver", "autostart", "off"]),
+  );
+  assert.equal(buildArgv("driver", { op: "autostart", state: "yes" }), null);
+  assert.equal(buildArgv("driver", { op: "autostart", state: "/tmp" }), null);
+  assert.equal(buildArgv("driver", { op: "exec", command: "mono" }), null);
+  assert.equal(buildArgv("driver"), null);
 });
 
 test("clampWidth keeps primary and outer widths inside the CLI ranges", () => {

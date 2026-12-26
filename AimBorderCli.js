@@ -111,6 +111,63 @@ function widthOrDefault(which, value, fallback) {
   return width === null ? fallback : width;
 }
 
+function plainSnippet(value) {
+  if (typeof value !== "string") return "";
+  var out = "";
+  for (var i = 0; i < value.length; i++) {
+    var code = value.charCodeAt(i);
+    if (code < 32 || code === 127) {
+      if (out.length > 0 && out.charAt(out.length - 1) !== " ") out += " ";
+      continue;
+    }
+    var ch = value.charAt(i);
+    if (ch === "<" || ch === ">" || ch === "&") continue;
+    out += ch;
+    if (out.length >= 240) break;
+  }
+  return out;
+}
+
+function parseDriver(value) {
+  if (typeof value === "undefined") {
+    return { supported: false, state: "", autostart: false, message: "" };
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return { supported: false, state: "", autostart: false, message: "" };
+  }
+  var state = value.state;
+  if (state !== "stopped" && state !== "running" && state !== "calibrating" && state !== "unavailable") {
+    state = "unavailable";
+  }
+  return {
+    supported: true,
+    state: state,
+    autostart: value.autostart === true,
+    message: plainSnippet(value.message)
+  };
+}
+
+function driverView(status) {
+  if (!status || status.driver_supported !== true) {
+    return {
+      supported: false,
+      line: "This AimBorder build does not report the lightgun driver.",
+      message: "",
+      autostart: false
+    };
+  }
+  var line = "Driver unavailable.";
+  if (status.driver_state === "running") line = "Driver running.";
+  else if (status.driver_state === "stopped") line = "Driver stopped.";
+  else if (status.driver_state === "calibrating") line = "Driver calibrating.";
+  return {
+    supported: true,
+    line: line,
+    message: typeof status.driver_message === "string" ? status.driver_message : "",
+    autostart: status.driver_autostart === true
+  };
+}
+
 function parseStatusJson(input) {
   if (typeof input !== "string") return { ok: false, error: "malformed" };
   if (utf8ByteLength(input) > MAX_STATUS_BYTES) return { ok: false, error: "oversized" };
@@ -124,6 +181,7 @@ function parseStatusJson(input) {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return { ok: false, error: "malformed" };
   }
+  var driver = parseDriver(data.driver);
 
   return {
     ok: true,
@@ -143,7 +201,11 @@ function parseStatusJson(input) {
       auto_enabled: asBool(data.auto_enabled, false),
       auto_matched: asBool(data.auto_matched, false),
       presets: asNameList(data.presets),
-      profiles: asNameList(data.profiles)
+      profiles: asNameList(data.profiles),
+      driver_supported: driver.supported,
+      driver_state: driver.state,
+      driver_autostart: driver.autostart,
+      driver_message: driver.message
     }
   };
 }
@@ -157,6 +219,18 @@ function formatWidth(which, value) {
 function buildArgv(action, extra) {
   if (action === "status") return TIMEOUT_PREFIX.concat(["status", "--json"]);
   if (SIMPLE_COMMANDS[action] === true) return TIMEOUT_PREFIX.concat([action]);
+
+  if (action === "driver") {
+    var op = extra && extra.op;
+    if (op === "start" || op === "stop" || op === "calibrate" || op === "status") {
+      return TIMEOUT_PREFIX.concat(["driver", op]);
+    }
+    if (op === "autostart") {
+      if (!extra || (extra.state !== "on" && extra.state !== "off")) return null;
+      return TIMEOUT_PREFIX.concat(["driver", "autostart", extra.state]);
+    }
+    return null;
+  }
 
   if (action === "preset" || action === "profile") {
     var name = extra && extra.name;
@@ -191,6 +265,8 @@ if (typeof module !== "undefined" && module.exports) {
     parseStatusJson: parseStatusJson,
     isValidName: isValidName,
     buildArgv: buildArgv,
-    clampWidth: clampWidth
+    clampWidth: clampWidth,
+    plainSnippet: plainSnippet,
+    driverView: driverView
   };
 }

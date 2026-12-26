@@ -27,6 +27,10 @@ BarWidget {
     property var presetNames: []
     property var profileNames: []
     property string statusError: ""
+    property bool driverSupported: false
+    property string driverLine: "Waiting for AimBorder status."
+    property string driverMessage: ""
+    property bool driverAutostart: false
 
     property var commandQueue: []
     property bool wantStatus: false
@@ -147,6 +151,25 @@ BarWidget {
         runCommand(AimCli.buildArgv("set", { key: "outer-enabled", value: on === true }))
     }
 
+    function startDriver() {
+        runCommand(AimCli.buildArgv("driver", { op: "start" }))
+    }
+
+    function stopDriver() {
+        runCommand(AimCli.buildArgv("driver", { op: "stop" }))
+    }
+
+    function calibrateDriver() {
+        runCommand(AimCli.buildArgv("driver", { op: "calibrate" }))
+    }
+
+    function setDriverAutostart(on) {
+        runCommand(AimCli.buildArgv("driver", {
+            op: "autostart",
+            state: on === true ? "on" : "off"
+        }))
+    }
+
     function stepWidth(which, delta) {
         var current = which === "primary" ? primaryWidth : which === "outer" ? outerWidth : NaN
         var next = AimCli.clampWidth(which, current + delta)
@@ -256,6 +279,7 @@ BarWidget {
         settledSerial = callSerial
         var kind = currentKind
         var text = outBuf
+        var errText = errBuf
         var capped = streamCapped
         currentKind = ""
         outBuf = ""
@@ -279,7 +303,8 @@ BarWidget {
         } else if (exitCode === 124) {
             statusError = "AimBorder timed out."
         } else if (exitCode !== 0 || exitStatus !== 0) {
-            statusError = "AimBorder command failed."
+            var detail = AimCli.plainSnippet(errText)
+            statusError = detail !== "" ? detail : "AimBorder command failed."
         } else {
             statusError = ""
         }
@@ -315,6 +340,11 @@ BarWidget {
         outerWidth = status.outer_width
         presetNames = status.presets
         profileNames = status.profiles
+        var driver = AimCli.driverView(status)
+        driverSupported = driver.supported === true
+        driverLine = driver.line
+        driverMessage = driver.message
+        driverAutostart = driver.autostart === true
     }
 
     function stopCli() {
