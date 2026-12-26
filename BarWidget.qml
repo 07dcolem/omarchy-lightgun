@@ -42,13 +42,10 @@ BarWidget {
     readonly property bool opened: panelLoader.item !== null && panelLoader.item.opened
     readonly property bool popoutSwitchClosing: panelLoader.item !== null && panelLoader.item.popoutSwitchClosing
 
-    readonly property string buttonLabel: {
-        if (missingBinary)
-            return vertical ? "?" : "Aim?"
-        if (vertical)
-            return borderVisible ? "AB" : "ab"
-        return borderVisible ? "AIM" : "aim"
-    }
+    // Nerd Font nf-md-crosshairs_gps. One private-use code point, so
+    // WidgetButton draws it in the bar icon slot.
+    readonly property string crosshairGlyph: "\u{F01A4}"
+    readonly property string buttonLabel: crosshairGlyph
 
     readonly property string tooltipMessage: {
         if (missingBinary)

@@ -4,7 +4,7 @@ AimBorder is a thin Omarchy 4 bar widget for the standalone `aimborder` program.
 
 AimBorder is for lightgun games, including games played with Sinden lightguns. This plugin is not affiliated with Sinden Technology or its products.
 
-Plugin id: `io.github.07dcolem.aimborder`. Version 0.1.0.
+Plugin id: `io.github.07dcolem.aimborder`. Version 0.1.2.
 
 ## What you need
 
@@ -18,7 +18,7 @@ This plugin does not install `aimborder`, and it does not change Hyprland or she
 - Right-click toggles the border.
 - Middle-click cycles the border: off, then 16:9, then 4:3, then off.
 
-The button shows an active state while the border is visible, an inactive state while it is hidden, and a warning state when `aimborder` cannot be run.
+The button shows a crosshair icon. An accent stripe marks an active border and the warning when `aimborder` cannot be run. The icon stays plain while the border is hidden.
 
 ## Quick settings
 

@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.aimborder") fail("unexpected plugin id");
 if (manifest.name !== "AimBorder") fail("unexpected plugin name");
-if (manifest.version !== "0.1.1") fail("unexpected version");
+if (manifest.version !== "0.1.2") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -112,6 +112,22 @@ if (!widget.includes('"/usr/bin/timeout"') && !widget.includes("buildArgv")) {
 }
 if (panel.includes("popups.accent") || widget.includes("popups.accent")) {
   fail("QML must not reference popups.accent");
+}
+const glyphEscape = "\\u{F01A4}";
+const glyphChar = "\u{F01A4}";
+if (!widget.includes(glyphEscape) && !widget.includes(glyphChar)) {
+  fail("BarWidget must use the crosshair glyph U+F01A4");
+}
+const labelStart = widget.indexOf("readonly property string buttonLabel:");
+if (labelStart < 0) fail("buttonLabel missing");
+const afterLabel = widget.slice(labelStart);
+const nextProp = afterLabel.slice(1).search(/\n    (readonly property|function |implicitWidth:)/);
+const labelBody = nextProp < 0 ? afterLabel : afterLabel.slice(0, nextProp + 1);
+for (const banned of ['"aim"', '"AIM"', '"ab"', '"AB"', '"Aim?"']) {
+  if (labelBody.includes(banned)) fail("buttonLabel still returns " + banned);
+}
+if (!labelBody.includes("crosshairGlyph") && !labelBody.includes(glyphEscape) && !labelBody.includes(glyphChar)) {
+  fail("buttonLabel must return the crosshair glyph");
 }
 const license = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
 if (!license.includes("Copyright (c) 2026 Dylan Coleman")) fail("license copyright mismatch");
