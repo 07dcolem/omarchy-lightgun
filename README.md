@@ -4,7 +4,7 @@ AimBorder is a thin Omarchy 4 bar widget for the standalone `aimborder` program.
 
 AimBorder is for lightgun games, including games played with Sinden lightguns. This plugin is not affiliated with Sinden Technology or its products.
 
-Plugin id: `io.github.07dcolem.aimborder`. Version 0.1.4.
+Plugin id: `io.github.07dcolem.aimborder`. Version 0.2.0.
 
 ## What you need
 
@@ -19,6 +19,8 @@ This plugin does not install `aimborder` or the lightgun driver, and it does not
 - Middle-click cycles the border: off, then 16:9, then 4:3, then off.
 
 The button shows a crosshair icon. An accent stripe marks an active border and the warning when `aimborder` cannot be run. The icon stays plain while the border is hidden.
+
+While the border is shown it covers this icon. Each bar instance writes its own rectangle to `aimborder marker`, one file per monitor, under `$XDG_RUNTIME_DIR/aimborder/markers/`. AimBorder 0.3.0 reads those files and, when the pointer is near the icon, opens a small hole in the border there. The plugin does not start the daemon to publish the position. An older `aimborder` that has no `marker` command still toggles the border; the position report fails once and stays quiet. Unloading the widget removes the file for that monitor.
 
 ## Quick settings
 

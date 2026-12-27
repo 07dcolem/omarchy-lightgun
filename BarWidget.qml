@@ -1,9 +1,11 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "AimBorderCli.js" as AimCli
+import "AimBorderMarker.js" as AimMarker
 
 BarWidget {
     id: root
@@ -36,6 +38,27 @@ BarWidget {
     property bool driverAutostart: false
     property bool driverRecoilSupported: false
     property bool driverRecoil: false
+
+    // Icon position for the overlay hint. Kept off the status command queue
+    // so a missing marker subcommand cannot mark aimborder as missing.
+    readonly property var markerWindow: button.QsWindow ? button.QsWindow.window : null
+    readonly property string markerGeometryKey: AimMarker.rectKey(currentMarkerRect())
+    property int shellPid: 0
+    property string markerOp: ""
+    property string markerOpMonitor: ""
+    property string markerOpKey: ""
+    property int markerSerial: 0
+    property int markerSettled: 0
+    property var markerQueuedArgv: []
+    property string markerQueuedOp: ""
+    property string markerQueuedMonitor: ""
+    property string markerQueuedKey: ""
+    property string reportedMonitor: ""
+    property string reportedKey: ""
+    property string attemptedKey: ""
+    property bool markerClearAfter: false
+
+    onMarkerGeometryKeyChanged: scheduleMarker()
 
     property var commandQueue: []
     property bool wantStatus: false
@@ -122,7 +145,9 @@ BarWidget {
         missingBinary = false
         holdDriverError = false
         statusError = ""
+        attemptedKey = ""
         refreshStatus()
+        scheduleMarker()
     }
 
     function dismissHeldDriverError() {
@@ -385,6 +410,165 @@ BarWidget {
                 cliProc.signal(15)
             cliProc.running = false
         }
+        requestMarkerClear()
+    }
+
+    function currentMarkerRect() {
+        var transform = markerWatcher.transform
+        var win = markerWindow
+        var edge = root.bar && root.bar.position ? String(root.bar.position) : ""
+        var screen = win && win.screen ? win.screen : null
+        var screenName = screen && screen.name !== undefined ? String(screen.name) : ""
+        var screenX = screen ? screen.x : 0
+        var screenY = screen ? screen.y : 0
+        var screenW = screen ? screen.width : 0
+        var screenH = screen ? screen.height : 0
+        var winW = win ? win.width : 0
+        var winH = win ? win.height : 0
+        var iconW = button.width
+        var iconH = button.height
+        var point = win && win.contentItem ? button.mapToItem(win.contentItem, 0, 0) : null
+        if (!screen || !point || transform === undefined)
+            return null
+        return AimMarker.globalRect({
+            name: screenName,
+            x: screenX,
+            y: screenY,
+            width: screenW,
+            height: screenH
+        }, {
+            x: point.x,
+            y: point.y
+        }, {
+            width: iconW,
+            height: iconH
+        }, edge, {
+            width: winW,
+            height: winH
+        })
+    }
+
+    function scheduleMarker() {
+        if (unloaded || markerGeometryKey === "")
+            return
+        markerDelay.restart()
+    }
+
+    function flushMarker() {
+        if (unloaded)
+            return
+        if (shellPid <= 1)
+            shellPid = AimMarker.parsePid(selfStatus.text())
+        if (shellPid <= 1)
+            return
+        var rect = currentMarkerRect()
+        if (!rect)
+            return
+        var key = AimMarker.rectKey(rect)
+        if (key === "" || key === attemptedKey)
+            return
+        var argv = AimMarker.markerArgv("set", rect, shellPid)
+        if (!argvSafe(argv))
+            return
+        if (markerProc.running) {
+            markerQueuedArgv = argv
+            markerQueuedOp = "set"
+            markerQueuedMonitor = rect.monitor
+            markerQueuedKey = key
+            return
+        }
+        if (reportedMonitor !== "" && reportedMonitor !== rect.monitor) {
+            var clearArgv = AimMarker.markerArgv("clear", reportedMonitor, 0)
+            if (!argvSafe(clearArgv))
+                return
+            markerQueuedArgv = argv
+            markerQueuedOp = "set"
+            markerQueuedMonitor = rect.monitor
+            markerQueuedKey = key
+            startMarker("clear", reportedMonitor, "", clearArgv)
+            return
+        }
+        startMarker("set", rect.monitor, key, argv)
+    }
+
+    function startMarker(op, monitor, key, argv) {
+        if ((unloaded && op !== "clear") || !argvSafe(argv))
+            return
+        if (markerProc.running) {
+            markerQueuedArgv = argv
+            markerQueuedOp = op
+            markerQueuedMonitor = monitor
+            markerQueuedKey = key
+            return
+        }
+        markerOp = op
+        markerOpMonitor = monitor
+        markerOpKey = key
+        markerSerial += 1
+        if (op === "set")
+            attemptedKey = key
+        markerProc.command = argv.slice()
+        markerProc.running = true
+    }
+
+    function finishMarker(exitCode, exitStatus) {
+        if (markerOp === "" || markerSettled === markerSerial)
+            return
+        markerSettled = markerSerial
+        var op = markerOp
+        var monitor = markerOpMonitor
+        var key = markerOpKey
+        markerOp = ""
+        markerOpMonitor = ""
+        markerOpKey = ""
+        if (exitCode === 0 && exitStatus === 0 && op === "set") {
+            reportedMonitor = monitor
+            reportedKey = key
+        } else if (exitCode === 0 && exitStatus === 0 && op === "clear" && monitor === reportedMonitor) {
+            reportedMonitor = ""
+            reportedKey = ""
+        }
+        if (markerClearAfter || unloaded) {
+            markerQueuedArgv = []
+            markerQueuedOp = ""
+            markerQueuedMonitor = ""
+            markerQueuedKey = ""
+            markerClearAfter = false
+            if (op !== "clear" && reportedMonitor !== "") {
+                var clearArgv = AimMarker.markerArgv("clear", reportedMonitor, 0)
+                if (argvSafe(clearArgv))
+                    startMarker("clear", reportedMonitor, "", clearArgv)
+            }
+            return
+        }
+        if (markerQueuedOp === "")
+            return
+        var queuedArgv = markerQueuedArgv
+        var queuedOp = markerQueuedOp
+        var queuedMonitor = markerQueuedMonitor
+        var queuedKey = markerQueuedKey
+        markerQueuedArgv = []
+        markerQueuedOp = ""
+        markerQueuedMonitor = ""
+        markerQueuedKey = ""
+        startMarker(queuedOp, queuedMonitor, queuedKey, queuedArgv)
+    }
+
+    function requestMarkerClear() {
+        markerDelay.stop()
+        markerQueuedArgv = []
+        markerQueuedOp = ""
+        markerQueuedMonitor = ""
+        markerQueuedKey = ""
+        if (markerProc.running) {
+            markerClearAfter = true
+            return
+        }
+        if (reportedMonitor === "")
+            return
+        var clearArgv = AimMarker.markerArgv("clear", reportedMonitor, 0)
+        if (argvSafe(clearArgv))
+            startMarker("clear", reportedMonitor, "", clearArgv)
     }
 
     implicitWidth: button.implicitWidth
@@ -468,6 +652,48 @@ BarWidget {
         when: panelLoader.item !== null
     }
 
+    TransformWatcher {
+        id: markerWatcher
+        a: root.markerWindow ? root.markerWindow.contentItem : null
+        b: button
+    }
+
+    FileView {
+        id: selfStatus
+        path: "/proc/self/status"
+        blockLoading: true
+        blockAllReads: true
+        printErrors: false
+    }
+
+    Timer {
+        id: markerDelay
+        interval: 300
+        repeat: false
+        onTriggered: root.flushMarker()
+    }
+
+    Process {
+        id: markerProc
+        stdout: SplitParser {}
+        stderr: SplitParser {}
+        onExited: function(exitCode, exitStatus) {
+            root.finishMarker(exitCode, exitStatus)
+        }
+        onRunningChanged: {
+            if (markerProc.running || root.markerOp === "")
+                return
+            var serial = root.markerSerial
+            Qt.callLater(function() {
+                if (root.markerSettled === serial || root.markerSerial !== serial)
+                    return
+                if (root.markerOp === "")
+                    return
+                root.finishMarker(1, 1)
+            })
+        }
+    }
+
     Process {
         id: cliProc
         stdout: SplitParser {
@@ -497,6 +723,9 @@ BarWidget {
         }
     }
 
-    Component.onCompleted: refreshStatus()
+    Component.onCompleted: {
+        refreshStatus()
+        scheduleMarker()
+    }
     Component.onDestruction: stopCli()
 }

@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.aimborder") fail("unexpected plugin id");
 if (manifest.name !== "AimBorder") fail("unexpected plugin name");
-if (manifest.version !== "0.1.4") fail("unexpected version");
+if (manifest.version !== "0.2.0") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -46,6 +46,7 @@ if (rawManifest.includes("Sinden") || rawManifest.includes("IpcHandler") || rawM
 const required = [
   "manifest.json",
   "AimBorderCli.js",
+  "AimBorderMarker.js",
   "BarWidget.qml",
   "AimBorderPanel.qml",
   "README.md",
@@ -163,6 +164,15 @@ for (const banned of ['"aim"', '"AIM"', '"ab"', '"AB"', '"Aim?"']) {
 if (!labelBody.includes("crosshairGlyph") && !labelBody.includes(glyphEscape) && !labelBody.includes(glyphChar)) {
   fail("buttonLabel must return the crosshair glyph");
 }
+if (!widget.includes("id: markerProc")) fail("marker reports must use their own process");
+if (!widget.includes('path: "/proc/self/status"')) fail("marker pid must come from /proc/self/status");
+if (!widget.includes("printErrors: false")) fail("the status file reader must not print errors");
+const markerStart = widget.indexOf("function scheduleMarker");
+if (markerStart < 0) fail("scheduleMarker missing");
+if (widget.slice(markerStart).includes("runCommand")) {
+  fail("marker reports must not use the status command queue");
+}
+if (!widget.includes('import "AimBorderMarker.js"')) fail("widget must use the marker helper");
 const license = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
 if (!license.includes("Copyright (c) 2026 Dylan Coleman")) fail("license copyright mismatch");
 const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
@@ -175,7 +185,7 @@ if [[ -n "$link" ]]; then
   exit 1
 fi
 
-node --test tests/cli.test.mjs
+node --test tests/cli.test.mjs tests/marker.test.mjs
 
 if command -v omarchy >/dev/null 2>&1; then
   omarchy plugin validate "$root"
