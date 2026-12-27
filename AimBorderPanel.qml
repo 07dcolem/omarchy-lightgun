@@ -2,6 +2,7 @@ import QtQuick
 import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
+import "PanelNav.js" as PanelNav
 
 Panel {
     id: panel
@@ -15,6 +16,31 @@ Panel {
 
     readonly property bool missing: hostWidget !== null && hostWidget.missingBinary
     readonly property bool relMissing: hostWidget !== null && hostWidget.relMissing
+    readonly property bool driverControls: hostWidget !== null && hostWidget.driverSupported === true
+    readonly property bool recoilControl: hostWidget !== null && hostWidget.driverRecoilSupported === true
+
+    // Keyboard cursor. Mouse-open stays quiet until a navigation key.
+    // Keyboard-open (BarWidget.open) sets pendingKeyboardCursor first.
+    property bool cursorActive: false
+    property bool cursorMoved: false
+    property string focusedId: ""
+    property var lastFocusRect: ({ x: 0, y: 0, width: 0, height: 0 })
+    property bool pendingKeyboardCursor: false
+    property bool navReconcileQueued: false
+    property bool activateLocked: false
+
+    // Thicker than the 1px selected border, drawn inside the control so the
+    // row does not move. The fill is the theme focus token.
+    readonly property int focusRingWidth: Math.max(2, Math.min(4, Style.focusBorderWidth))
+    readonly property color focusFill: Style.focusFillFor(Commons.Color.popups.text, Commons.Color.accent)
+
+    onMissingChanged: scheduleReconcile()
+    onRelMissingChanged: scheduleReconcile()
+    onDriverControlsChanged: scheduleReconcile()
+    onRecoilControlChanged: scheduleReconcile()
+    onPresetModelChanged: scheduleReconcile()
+    onProfileModelChanged: scheduleReconcile()
+    onHostWidgetChanged: scheduleReconcile()
     readonly property var presetModel: hostWidget !== null ? hostWidget.presetNames : []
     readonly property var profileModel: {
         var names = ["default"]
@@ -41,6 +67,231 @@ Panel {
         close()
     }
 
+    // Summon and Tab between panels call BarWidget.open(), which lands here.
+    // A bar-icon toggle calls open() with the flag clear, so no highlight yet.
+    function openFromKeyboard() {
+        pendingKeyboardCursor = true
+        if (opened) {
+            placeKeyboardCursor()
+            pendingKeyboardCursor = false
+            return
+        }
+        open()
+    }
+
+    function clearCursor() {
+        cursorActive = false
+        cursorMoved = false
+        focusedId = ""
+        lastFocusRect = { x: 0, y: 0, width: 0, height: 0 }
+        activateLocked = false
+    }
+
+    function placeKeyboardCursor() {
+        if (!opened)
+            return
+        cursorMoved = false
+        keyGate.forceActiveFocus()
+        applyNav(PanelNav.beginCursor(collectControls()), true)
+        Qt.callLater(function() {
+            if (!panel.opened || panel.cursorMoved)
+                return
+            panel.keyGate.forceActiveFocus()
+            panel.applyNav(PanelNav.beginCursor(panel.collectControls()), true)
+        })
+    }
+
+    function scheduleReconcile() {
+        if (!opened || navReconcileQueued)
+            return
+        navReconcileQueued = true
+        Qt.callLater(function() {
+            panel.navReconcileQueued = false
+            if (!panel.opened)
+                return
+            Qt.callLater(function() {
+                if (!panel.opened)
+                    return
+                panel.reconcileFocus()
+            })
+        })
+    }
+
+    function reconcileFocus() {
+        if (!opened || !cursorActive)
+            return
+        var controls = collectControls()
+        var decision = cursorMoved
+                ? PanelNav.retainCursor(controls, focusedId, lastFocusRect, true)
+                : PanelNav.beginCursor(controls)
+        applyNav(decision, decision.id !== focusedId)
+    }
+
+    function handleMove(dx, dy) {
+        var controls = collectControls()
+        if (!cursorActive) {
+            cursorMoved = false
+            applyNav(PanelNav.beginCursor(controls), true)
+            return
+        }
+        var decision = PanelNav.moveCursor(controls, focusedId, dx, dy)
+        if (decision.adjust === "decrease" || decision.adjust === "increase") {
+            cursorMoved = true
+            var stepper = findNavItem(decision.id)
+            if (!stepper || stepper.navId !== decision.id || stepper.navKind !== "stepper")
+                return
+            if (decision.adjust === "decrease")
+                stepper.decrease()
+            else
+                stepper.increase()
+            rememberRect(stepper)
+            revealControl(stepper)
+            return
+        }
+        if (decision.id !== "" && decision.id !== focusedId)
+            cursorMoved = true
+        applyNav(decision, true)
+    }
+
+    function handleActivate(autoRepeat) {
+        if (autoRepeat === true || activateLocked || !cursorActive)
+            return
+        var decision = PanelNav.activationDecision(collectControls(), focusedId, cursorActive, false)
+        if (!decision.activate || decision.id !== focusedId)
+            return
+        var target = findNavItem(decision.id)
+        if (!target || target.navId !== focusedId || target.navKind === "stepper")
+            return
+        activateLocked = true
+        target.activated()
+        Qt.callLater(function() { panel.activateLocked = false })
+    }
+
+    function applyNav(decision, reveal) {
+        if (!decision)
+            return
+        cursorActive = decision.cursorActive === true
+        var nextId = ""
+        if (cursorActive && typeof decision.id === "string")
+            nextId = decision.id
+        focusedId = nextId
+        if (!cursorActive || nextId === "")
+            return
+        var item = findNavItem(nextId)
+        if (!item)
+            return
+        rememberRect(item)
+        if (reveal !== false)
+            revealControl(item)
+    }
+
+    function rememberRect(item) {
+        var pos = item.mapToItem(column, 0, 0)
+        if (!pos || !isFiniteNumber(pos.x) || !isFiniteNumber(pos.y))
+            return
+        lastFocusRect = { x: pos.x, y: pos.y, width: item.width, height: item.height }
+    }
+
+    function isFiniteNumber(value) {
+        return typeof value === "number" && isFinite(value)
+    }
+
+    // Host chrome stays out of this walk. Only the column this panel draws.
+    function withinColumn(item) {
+        var cursor = item
+        var guard = 0
+        while (cursor && guard < 16) {
+            if (cursor === column)
+                return true
+            cursor = cursor.parent
+            guard += 1
+        }
+        return false
+    }
+
+    function navEligible(item) {
+        if (!item || item.navStop !== true)
+            return false
+        if (typeof item.navId !== "string" || item.navId === "")
+            return false
+        if (item.width <= 0 || item.height <= 0)
+            return false
+        var cursor = item
+        var guard = 0
+        while (cursor && guard < 16) {
+            if (cursor === column)
+                return true
+            if (cursor.visible === false || cursor.enabled === false)
+                return false
+            cursor = cursor.parent
+            guard += 1
+        }
+        return false
+    }
+
+    function collectControls() {
+        var found = []
+        walkNav(column, found, 0)
+        return found
+    }
+
+    function walkNav(item, found, depth) {
+        if (!item || depth > 12 || found.length >= 128)
+            return
+        var kids = item.children
+        if (!kids)
+            return
+        var i
+        for (i = 0; i < kids.length; i++) {
+            var child = kids[i]
+            if (!child || child === scrollRail || !withinColumn(child))
+                continue
+            if (navEligible(child)) {
+                var pos = child.mapToItem(column, 0, 0)
+                if (pos && isFiniteNumber(pos.x) && isFiniteNumber(pos.y)) {
+                    found.push({
+                        id: child.navId,
+                        x: pos.x,
+                        y: pos.y,
+                        width: child.width,
+                        height: child.height,
+                        visible: true,
+                        enabled: true,
+                        kind: child.navKind === "stepper" ? "stepper" : "button",
+                        order: found.length
+                    })
+                }
+            }
+            walkNav(child, found, depth + 1)
+        }
+    }
+
+    function findNavItem(navId) {
+        if (typeof navId !== "string" || navId === "")
+            return null
+        return findNavIn(column, navId, 0)
+    }
+
+    function findNavIn(item, navId, depth) {
+        if (!item || depth > 12)
+            return null
+        var kids = item.children
+        if (!kids)
+            return null
+        var i
+        for (i = 0; i < kids.length; i++) {
+            var child = kids[i]
+            if (!child || child === scrollRail || !withinColumn(child))
+                continue
+            if (navEligible(child) && child.navId === navId)
+                return child
+            var nested = findNavIn(child, navId, depth + 1)
+            if (nested)
+                return nested
+        }
+        return null
+    }
+
     // KeyboardPanel rounds the card, then sizes the content area to that
     // total minus the insets. The flickable clips. A content height equal
     // to the column leaves the last control on the clip, and a shortfall
@@ -56,6 +307,12 @@ Panel {
         var pos = item.mapToItem(scroller.contentItem, 0, 0)
         if (!pos || pos.y === undefined)
             return
+        // The last control sits above a hint and the bottom gap. Showing the
+        // content end keeps that hint and the gap on screen with the control.
+        if (isLastNavControl(item)) {
+            scroller.contentY = Math.max(0, scroller.contentHeight - scroller.height)
+            return
+        }
         var margin = 8
         var top = pos.y - margin
         var bottom = pos.y + item.height + margin
@@ -69,6 +326,15 @@ Panel {
         }
     }
 
+    function isLastNavControl(item) {
+        if (!item || typeof item.navId !== "string" || item.navId === "")
+            return false
+        var ordered = PanelNav.readingOrder(collectControls())
+        if (ordered.length < 1)
+            return false
+        return ordered[ordered.length - 1].id === item.navId
+    }
+
     onOpenedChanged: {
         if (opened && hostWidget) {
             hostWidget.dismissHeldDriverError()
@@ -76,10 +342,20 @@ Panel {
             hostWidget.requestRelStatus("panel")
         }
         if (opened) {
+            var fromKeyboard = pendingKeyboardCursor
+            pendingKeyboardCursor = false
+            if (!fromKeyboard)
+                clearCursor()
             Qt.callLater(function() {
-                if (panel.opened)
-                    keyCatcher.forceActiveFocus()
+                if (!panel.opened)
+                    return
+                keyGate.forceActiveFocus()
+                if (fromKeyboard)
+                    panel.placeKeyboardCursor()
             })
+        } else {
+            clearCursor()
+            pendingKeyboardCursor = false
         }
     }
 
@@ -89,15 +365,45 @@ Panel {
         owner: panel.hostWidget || panel
         bar: panel.bar
         open: panel.opened
-        focusTarget: keyCatcher
+        focusTarget: keyGate
         contentWidth: keyboard.fittedContentWidth(Style.space(360))
         contentHeight: keyboard.fittedContentHeight(Math.min(panel.scrollBody, 640))
 
+        // The catcher stays the ancestor so unhandled keys still bubble to it.
+        // Focus sits on keyGate, which sees the key first and can drop a
+        // repeated Enter or Space before the catcher would activate again.
         PanelKeyCatcher {
             id: keyCatcher
             anchors.fill: parent
-            onCloseRequested: panel.close()
+            focus: false
+            onCloseRequested: panel.requestClose()
             onTabRequested: function(direction) { panel.switchPanel(direction) }
+            onMoveRequested: function(dx, dy) {
+                // The catcher reports reading-order forward as +1. A mirrored
+                // card's forward runs toward smaller x.
+                var visualDx = dx
+                if (keyCatcher.LayoutMirroring.enabled)
+                    visualDx = -dx
+                panel.handleMove(visualDx, dy)
+            }
+            onActivateRequested: panel.handleActivate(false)
+
+            Item {
+                id: keyGate
+                anchors.fill: parent
+                focus: true
+                Keys.priority: Keys.BeforeItem
+                Keys.onPressed: function(event) {
+                    var activation = event.key === Qt.Key_Return
+                            || event.key === Qt.Key_Enter
+                            || event.key === Qt.Key_Space
+                    if (!activation)
+                        return
+                    event.accepted = true
+                    if (event.isAutoRepeat)
+                        return
+                    panel.handleActivate(false)
+                }
 
             Flickable {
                 id: scroller
@@ -120,6 +426,8 @@ Panel {
                     id: column
                     width: scroller.width - (scroller.overflows ? scroller.railReserve : 0)
                     spacing: 8
+                    onWidthChanged: panel.scheduleReconcile()
+                    onImplicitHeightChanged: panel.scheduleReconcile()
 
                     Text {
                         width: parent.width
@@ -161,6 +469,7 @@ Panel {
                             font.pixelSize: 13
                         }
                         ActionButton {
+                            navId: "retry-aim"
                             label: "Retry"
                             onActivated: {
                                 if (panel.hostWidget)
@@ -196,6 +505,7 @@ Panel {
                             width: parent.width
                             spacing: 6
                             ActionButton {
+                                navId: "border-toggle"
                                 label: panel.hostWidget !== null && panel.hostWidget.borderVisible ? "Turn off" : "Turn on"
                                 onActivated: {
                                     if (panel.hostWidget)
@@ -203,6 +513,7 @@ Panel {
                                 }
                             }
                             ActionButton {
+                                navId: "cycle"
                                 label: "Cycle"
                                 onActivated: {
                                     if (panel.hostWidget)
@@ -210,6 +521,7 @@ Panel {
                                 }
                             }
                             ActionButton {
+                                navId: "reload"
                                 label: "Reload config"
                                 onActivated: {
                                     if (panel.hostWidget)
@@ -247,6 +559,7 @@ Panel {
                             spacing: 6
                             visible: panel.hostWidget !== null && panel.hostWidget.driverSupported
                             ActionButton {
+                                navId: "driver-start"
                                 label: "Start"
                                 onActivated: {
                                     if (panel.hostWidget)
@@ -254,6 +567,7 @@ Panel {
                                 }
                             }
                             ActionButton {
+                                navId: "driver-stop"
                                 label: "Stop"
                                 onActivated: {
                                     if (panel.hostWidget)
@@ -261,6 +575,7 @@ Panel {
                                 }
                             }
                             ActionButton {
+                                navId: "driver-calibrate"
                                 label: "Calibrate"
                                 onActivated: {
                                     if (panel.hostWidget)
@@ -268,6 +583,7 @@ Panel {
                                 }
                             }
                             ActionButton {
+                                navId: "driver-autostart"
                                 label: "Auto-start driver with games"
                                 selected: panel.hostWidget !== null && panel.hostWidget.driverAutostart
                                 onActivated: {
@@ -276,6 +592,7 @@ Panel {
                                 }
                             }
                             ActionButton {
+                                navId: "driver-recoil"
                                 label: "Recoil"
                                 visible: panel.hostWidget !== null && panel.hostWidget.driverRecoilSupported
                                 selected: panel.hostWidget !== null && panel.hostWidget.driverRecoil
@@ -297,6 +614,7 @@ Panel {
                             width: parent.width
                             spacing: 6
                             ActionButton {
+                                navId: "aspect-16x9"
                                 label: "16:9"
                                 selected: panel.hostWidget !== null && panel.hostWidget.aspectLabel === "16:9"
                                 onActivated: {
@@ -305,6 +623,7 @@ Panel {
                                 }
                             }
                             ActionButton {
+                                navId: "aspect-4x3"
                                 label: "4:3"
                                 selected: panel.hostWidget !== null && panel.hostWidget.aspectLabel === "4:3"
                                 onActivated: {
@@ -337,6 +656,7 @@ Panel {
                                 model: panel.presetModel
                                 delegate: ActionButton {
                                     required property var modelData
+                                    navId: "preset:" + modelData
                                     label: modelData
                                     selected: panel.hostWidget !== null && panel.hostWidget.presetName === modelData
                                     onActivated: {
@@ -361,6 +681,7 @@ Panel {
                                 model: panel.profileModel
                                 delegate: ActionButton {
                                     required property var modelData
+                                    navId: "profile:" + modelData
                                     label: modelData
                                     selected: panel.hostWidget !== null && (modelData === "default" ? panel.hostWidget.profileName === "" || panel.hostWidget.profileName === "default" : panel.hostWidget.profileName === modelData)
                                     onActivated: {
@@ -375,6 +696,7 @@ Panel {
                             width: parent.width
                             spacing: 6
                             ActionButton {
+                                navId: "auto"
                                 label: panel.hostWidget !== null && panel.hostWidget.autoEnabled ? "Auto off" : "Auto on"
                                 selected: panel.hostWidget !== null && panel.hostWidget.autoEnabled
                                 onActivated: {
@@ -383,6 +705,7 @@ Panel {
                                 }
                             }
                             ActionButton {
+                                navId: "outer"
                                 label: panel.hostWidget !== null && panel.hostWidget.outerEnabled ? "Outer off" : "Outer on"
                                 selected: panel.hostWidget !== null && panel.hostWidget.outerEnabled
                                 onActivated: {
@@ -393,6 +716,7 @@ Panel {
                         }
 
                         WidthRow {
+                            navId: "width-primary"
                             title: "Primary width"
                             valueText: panel.hostWidget ? panel.hostWidget.primaryWidth.toFixed(1) : "2.0"
                             onDecrease: {
@@ -405,6 +729,7 @@ Panel {
                             }
                         }
                         WidthRow {
+                            navId: "width-outer"
                             title: "Outer width"
                             valueText: panel.hostWidget ? panel.hostWidget.outerWidth.toFixed(1) : "3.0"
                             onDecrease: {
@@ -449,6 +774,7 @@ Panel {
                             font.pixelSize: 13
                         }
                         ActionButton {
+                            navId: "retry-rel"
                             label: "Retry"
                             onActivated: {
                                 if (panel.hostWidget)
@@ -480,6 +806,7 @@ Panel {
                             font.pixelSize: 13
                         }
                         ActionButton {
+                            navId: "rel-toggle"
                             label: panel.hostWidget !== null && panel.hostWidget.relEngaged ? "Turn relative mouse off" : "Turn relative mouse on"
                             onActivated: {
                                 if (panel.hostWidget)
@@ -531,24 +858,43 @@ Panel {
                     color: Commons.Color.popups.text
                 }
             }
+            }
         }
     }
 
     component ActionButton: Rectangle {
         id: action
         property string label: ""
+        property string navId: ""
+        property string navKind: "button"
+        property bool navStop: true
+        property bool groupFocus: false
         property bool selected: false
         signal activated()
+
+        readonly property bool keyFocus: !groupFocus && panel.cursorActive && navId !== "" && panel.focusedId === navId
 
         implicitWidth: Math.max(32, actionLabel.implicitWidth + 16)
         implicitHeight: 28
         radius: 6
-        color: Commons.Color.popups.background
-        border.width: 1
+        color: groupFocus ? "transparent" : Commons.Color.popups.background
+        border.width: groupFocus ? (actionArea.containsMouse ? 1 : 0) : 1
         border.color: selected || actionArea.containsMouse ? Commons.Color.accent : Commons.Color.popups.border
+
+        Rectangle {
+            anchors.fill: parent
+            radius: action.radius
+            visible: action.keyFocus
+            enabled: false
+            z: 1
+            color: panel.focusFill
+            border.width: panel.focusRingWidth
+            border.color: Commons.Color.accent
+        }
 
         Text {
             id: actionLabel
+            z: 2
             anchors.centerIn: parent
             text: action.label
             textFormat: Text.PlainText
@@ -557,61 +903,83 @@ Panel {
         }
         MouseArea {
             id: actionArea
+            z: 3
             anchors.fill: parent
             hoverEnabled: true
             onClicked: action.activated()
         }
         Accessible.name: label
         Accessible.role: Accessible.Button
-        activeFocusOnTab: true
-        onActiveFocusChanged: {
-            if (activeFocus)
-                panel.revealControl(action)
-        }
-        Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                action.activated()
-                event.accepted = true
-            } else if (event.key === Qt.Key_Escape) {
-                panel.requestClose()
-                event.accepted = true
-            }
-        }
     }
 
-    component WidthRow: Row {
+    component WidthRow: Item {
         id: widthRow
         property string title: ""
         property string valueText: ""
+        property string navId: ""
+        property string navKind: "stepper"
+        property bool navStop: true
         signal decrease()
         signal increase()
 
-        width: parent.width
-        spacing: 6
+        readonly property bool keyFocus: panel.cursorActive && navId !== "" && panel.focusedId === navId
 
-        Text {
-            width: 150
-            text: widthRow.title
-            textFormat: Text.PlainText
-            color: Commons.Color.popups.text
-            font.pixelSize: 13
-            anchors.verticalCenter: parent.verticalCenter
+        width: parent.width
+        implicitHeight: inner.implicitHeight
+        height: inner.implicitHeight
+
+        Row {
+            id: inner
+            width: parent.width
+            spacing: 6
+
+            Text {
+                width: 150
+                text: widthRow.title
+                textFormat: Text.PlainText
+                color: Commons.Color.popups.text
+                font.pixelSize: 13
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: valueItem
+                width: 48
+                text: widthRow.valueText
+                textFormat: Text.PlainText
+                color: Commons.Color.popups.text
+                font.pixelSize: 13
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            ActionButton {
+                id: minusButton
+                label: "-"
+                navStop: false
+                groupFocus: widthRow.keyFocus
+                onActivated: widthRow.decrease()
+            }
+            ActionButton {
+                id: plusButton
+                label: "+"
+                navStop: false
+                groupFocus: widthRow.keyFocus
+                onActivated: widthRow.increase()
+            }
         }
-        Text {
-            width: 48
-            text: widthRow.valueText
-            textFormat: Text.PlainText
-            color: Commons.Color.popups.text
-            font.pixelSize: 13
-            anchors.verticalCenter: parent.verticalCenter
-        }
-        ActionButton {
-            label: "-"
-            onActivated: widthRow.decrease()
-        }
-        ActionButton {
-            label: "+"
-            onActivated: widthRow.increase()
+
+        // One box behind the value and both steps. The buttons turn
+        // transparent while focused so this fill reads as a single stop.
+        Rectangle {
+            enabled: false
+            visible: widthRow.keyFocus
+            z: -1
+            x: valueItem.x
+            y: 0
+            width: Math.max(0, plusButton.x + plusButton.width - valueItem.x)
+            height: widthRow.height
+            radius: 6
+            color: panel.focusFill
+            border.width: panel.focusRingWidth
+            border.color: Commons.Color.accent
         }
     }
 }

@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.lightgun") fail("unexpected plugin id");
 if (manifest.name !== "Lightgun") fail("unexpected plugin name");
-if (manifest.version !== "0.3.1") fail("unexpected version");
+if (manifest.version !== "0.3.2") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -53,11 +53,13 @@ const required = [
   "RelMouseCli.js",
   "BarWidget.qml",
   "AimBorderPanel.qml",
+  "PanelNav.js",
   "README.md",
   "LICENSE",
   "tests/cli.test.mjs",
   "tests/marker.test.mjs",
   "tests/relmouse.test.mjs",
+  "tests/nav.test.mjs",
   "tests/run",
 ];
 for (const rel of required) {
@@ -121,6 +123,14 @@ if (!panel.includes("For Wine/Proton raw-input games; leave off for RetroArch/MA
 }
 if (!panel.includes('text: "AimBorder"')) fail("panel must keep the AimBorder section");
 if (!panel.includes('textFormat: Text.PlainText')) fail("panel must force plain text");
+if (!panel.includes('import "PanelNav.js" as PanelNav')) fail("panel must import the navigation helper");
+if (!panel.includes("function openFromKeyboard")) fail("panel must open from the keyboard");
+if (!panel.includes('navKind: "stepper"')) fail("width rows must be one keyboard stop");
+if (!panel.includes("onMoveRequested") || !panel.includes("onActivateRequested") || !panel.includes("onCloseRequested")) {
+  fail("panel must use the host key catcher");
+}
+if (panel.includes("onDeleteRequested") || panel.includes("onTextKey")) fail("panel must not bind extra hotkeys");
+if (!panel.includes("event.isAutoRepeat")) fail("holding Enter or Space must not activate again");
 if (!panel.includes("KeyboardPanel {")) fail("panel must host a KeyboardPanel");
 if (!panel.includes("open: panel.opened")) fail("KeyboardPanel open must bind panel.opened");
 if (!panel.includes("anchorItem: panel.anchorItem")) fail("KeyboardPanel must anchor to panel.anchorItem");
@@ -154,6 +164,10 @@ if (!panel.slice(recoilButton, recoilButton + 400).includes("panel.hostWidget.dr
   fail("Recoil toggle must bind driverRecoil");
 }
 const widget = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8");
+if (!widget.includes('showPanel("keyboard")') || !widget.includes("openFromKeyboard")) {
+  fail("BarWidget.open must highlight from the keyboard");
+}
+if (widget.includes('showPanel("open")')) fail("BarWidget.open must not use the pointer open path");
 if (!widget.includes('op: "start"') || !widget.includes('op: "stop"') || !widget.includes('op: "calibrate"') || !widget.includes("settleStatusError")) {
   fail("widget must call driver commands through the CLI helper");
 }
@@ -225,7 +239,8 @@ for (const phrase of [
   "io.github.07dcolem.lightgun",
   "io.github.07dcolem.aimborder",
   "0.3.0",
-  "Version 0.3.1",
+  "Version 0.3.2",
+  "Opening the panel from the keyboard highlights the first control.",
   "omarchy plugin add",
   "omarchy plugin validate",
   "./tests/run",
@@ -260,7 +275,7 @@ if [[ -n "$link" ]]; then
   exit 1
 fi
 
-node --test tests/cli.test.mjs tests/marker.test.mjs tests/relmouse.test.mjs
+node --test tests/cli.test.mjs tests/marker.test.mjs tests/relmouse.test.mjs tests/nav.test.mjs
 
 if command -v omarchy >/dev/null 2>&1; then
   omarchy plugin validate "$root"

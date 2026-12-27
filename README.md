@@ -6,11 +6,11 @@ Lightgun is the Omarchy 4 bar widget for that setup. It does not draw the border
 
 This plugin was formerly `omarchy-aimborder` (`io.github.07dcolem.aimborder`). It was renamed to `omarchy-lightgun` (`io.github.07dcolem.lightgun`) in 0.3.0 so one bar icon can control both AimBorder and `lightgun-relmouse`.
 
-Plugin id: `io.github.07dcolem.lightgun`. Version 0.3.1.
+Plugin id: `io.github.07dcolem.lightgun`. Version 0.3.2.
 
 ## What the panel controls
 
-Left-click opens or closes the panel. Right-click toggles the AimBorder border. Middle-click cycles the border: off, then 16:9, then 4:3, then off. Escape closes the panel. The list scrolls. While more content sits outside the panel, a marker stays on the side, and it hides when everything fits. The last control has a small gap under it, so it stays fully on screen at the bottom. Keyboard focus keeps the focused control on screen.
+Left-click opens or closes the panel. Right-click toggles the AimBorder border. Middle-click cycles the border: off, then 16:9, then 4:3, then off. Escape closes the panel. Up and Down, or k and j, move between rows. Left and Right, or h and l, move within a row. On a width stepper, Left and Right change that width. Enter or Space activates the highlighted control. Tab still switches to the neighboring bar panel. Opening the panel from the keyboard highlights the first control. Opening it from the bar icon waits until the first arrow key. The list scrolls. While more content sits outside the panel, a marker stays on the side, and it hides when everything fits. The last control has a small gap under it, so it stays fully on screen at the bottom. Moving onto that last control also brings the hint under it, and the gap, into view.
 
 The bar icon is a crosshair. An accent stripe is shown when the border is on, when relative mouse mode is active, or when `aimborder` cannot be run. The icon stays plain while the border is hidden and relative mouse mode is not active.
 

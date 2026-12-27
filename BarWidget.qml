@@ -140,8 +140,10 @@ BarWidget {
                 + " · " + autoBit
     }
 
+    // Host summon and Tab between panels call open(). That path highlights
+    // the first control. The bar icon uses togglePanel() and waits for a key.
     function open() {
-        showPanel("open")
+        showPanel("keyboard")
     }
 
     function close() {
@@ -160,8 +162,8 @@ BarWidget {
 
     function showPanel(action) {
         if (panelLoader.item) {
-            if (action === "open")
-                panelLoader.item.open()
+            if (action === "keyboard")
+                panelLoader.item.openFromKeyboard()
             else if (action === "toggle")
                 panelLoader.item.toggle()
             return
@@ -835,8 +837,8 @@ BarWidget {
         onLoaded: {
             if (item === null)
                 return
-            if (root.pendingPanel === "open")
-                item.open()
+            if (root.pendingPanel === "keyboard")
+                item.openFromKeyboard()
             else if (root.pendingPanel === "toggle")
                 item.toggle()
             root.pendingPanel = ""
