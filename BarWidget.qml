@@ -34,6 +34,8 @@ BarWidget {
     property string driverLine: "Waiting for AimBorder status."
     property string driverMessage: ""
     property bool driverAutostart: false
+    property bool driverRecoilSupported: false
+    property bool driverRecoil: false
 
     property var commandQueue: []
     property bool wantStatus: false
@@ -178,6 +180,10 @@ BarWidget {
             op: "autostart",
             state: on === true ? "on" : "off"
         }))
+    }
+
+    function setDriverRecoil(enabled) {
+        runCommand(AimCli.driverRecoilArgv(["driver", "recoil", enabled ? "on" : "off"]))
     }
 
     function stepWidth(which, delta) {
@@ -365,6 +371,8 @@ BarWidget {
         driverLine = driver.line
         driverMessage = driver.message
         driverAutostart = driver.autostart === true
+        driverRecoilSupported = driver.recoilSupported === true
+        driverRecoil = driver.recoil === true
     }
 
     function stopCli() {

@@ -247,6 +247,15 @@ Panel {
                                         panel.hostWidget.setDriverAutostart(!(panel.hostWidget.driverAutostart === true))
                                 }
                             }
+                            ActionButton {
+                                label: "Recoil"
+                                visible: panel.hostWidget !== null && panel.hostWidget.driverRecoilSupported
+                                selected: panel.hostWidget !== null && panel.hostWidget.driverRecoil
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.setDriverRecoil(!(panel.hostWidget.driverRecoil === true))
+                                }
+                            }
                         }
 
                         Text {

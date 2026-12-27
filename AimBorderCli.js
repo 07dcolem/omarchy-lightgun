@@ -128,13 +128,20 @@ function plainSnippet(value) {
   return out;
 }
 
+function emptyDriver() {
+  return {
+    supported: false,
+    state: "",
+    autostart: false,
+    message: "",
+    recoil_supported: false,
+    recoil: false
+  };
+}
+
 function parseDriver(value) {
-  if (typeof value === "undefined") {
-    return { supported: false, state: "", autostart: false, message: "" };
-  }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return { supported: false, state: "", autostart: false, message: "" };
-  }
+  if (typeof value === "undefined") return emptyDriver();
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return emptyDriver();
   var state = value.state;
   if (state !== "stopped" && state !== "running" && state !== "calibrating" && state !== "unavailable") {
     state = "unavailable";
@@ -143,7 +150,10 @@ function parseDriver(value) {
     supported: true,
     state: state,
     autostart: value.autostart === true,
-    message: plainSnippet(value.message)
+    message: plainSnippet(value.message),
+    // null or a missing field means this build does not offer recoil.
+    recoil_supported: typeof value.recoil === "boolean",
+    recoil: value.recoil === true
   };
 }
 
@@ -153,7 +163,9 @@ function driverView(status) {
       supported: false,
       line: "This AimBorder build does not report the lightgun driver.",
       message: "",
-      autostart: false
+      autostart: false,
+      recoilSupported: false,
+      recoil: false
     };
   }
   var line = "Driver unavailable.";
@@ -164,7 +176,9 @@ function driverView(status) {
     supported: true,
     line: line,
     message: typeof status.driver_message === "string" ? status.driver_message : "",
-    autostart: status.driver_autostart === true
+    autostart: status.driver_autostart === true,
+    recoilSupported: status.driver_recoil_supported === true,
+    recoil: status.driver_recoil === true
   };
 }
 
@@ -205,7 +219,9 @@ function parseStatusJson(input) {
       driver_supported: driver.supported,
       driver_state: driver.state,
       driver_autostart: driver.autostart,
-      driver_message: driver.message
+      driver_message: driver.message,
+      driver_recoil_supported: driver.recoil_supported === true,
+      driver_recoil: driver.recoil === true
     }
   };
 }
@@ -293,6 +309,10 @@ function buildArgv(action, extra) {
       if (!extra || (extra.state !== "on" && extra.state !== "off")) return null;
       return TIMEOUT_PREFIX.concat(["driver", "autostart", extra.state]);
     }
+    if (op === "recoil") {
+      if (!extra || (extra.state !== "on" && extra.state !== "off")) return null;
+      return TIMEOUT_PREFIX.concat(["driver", "recoil", extra.state]);
+    }
     return null;
   }
 
@@ -323,6 +343,15 @@ function buildArgv(action, extra) {
   return null;
 }
 
+// Fixed argv for `aimborder driver recoil on|off`. Anything else is refused.
+// The tail is allowlisted again inside buildArgv, then wrapped with timeout.
+function driverRecoilArgv(parts) {
+  if (!Array.isArray(parts) || parts.length !== 3) return null;
+  if (parts[0] !== "driver" || parts[1] !== "recoil") return null;
+  if (parts[2] !== "on" && parts[2] !== "off") return null;
+  return buildArgv("driver", { op: "recoil", state: parts[2] });
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     MAX_STATUS_BYTES: MAX_STATUS_BYTES,
@@ -332,6 +361,7 @@ if (typeof module !== "undefined" && module.exports) {
     clampWidth: clampWidth,
     plainSnippet: plainSnippet,
     driverView: driverView,
+    driverRecoilArgv: driverRecoilArgv,
     settleStatusError: settleStatusError,
     dismissHeldDriverError: dismissHeldDriverError
   };

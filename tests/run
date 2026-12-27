@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.aimborder") fail("unexpected plugin id");
 if (manifest.name !== "AimBorder") fail("unexpected plugin name");
-if (manifest.version !== "0.1.3") fail("unexpected version");
+if (manifest.version !== "0.1.4") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -106,12 +106,28 @@ if (!panel.includes('textFormat: Text.PlainText')) fail("panel must force plain 
 if (!panel.includes("KeyboardPanel {")) fail("panel must host a KeyboardPanel");
 if (!panel.includes("open: panel.opened")) fail("KeyboardPanel open must bind panel.opened");
 if (!panel.includes("anchorItem: panel.anchorItem")) fail("KeyboardPanel must anchor to panel.anchorItem");
-for (const label of ["Driver", 'label: "Start"', 'label: "Stop"', 'label: "Calibrate"', "Auto-start driver with games", "revealControl"]) {
+for (const label of ["Driver", 'label: "Start"', 'label: "Stop"', 'label: "Calibrate"', "Auto-start driver with games", 'label: "Recoil"', "revealControl"]) {
   if (!panel.includes(label)) fail("panel missing " + label);
+}
+if (!panel.includes("driverRecoilSupported") || !panel.includes("setDriverRecoil")) {
+  fail("Recoil toggle must follow driverRecoilSupported and call setDriverRecoil");
+}
+const recoilButton = panel.indexOf('label: "Recoil"');
+if (recoilButton < 0 || !panel.slice(recoilButton, recoilButton + 400).includes("driverRecoilSupported")) {
+  fail("Recoil toggle must be shown only when driverRecoilSupported");
+}
+if (!panel.slice(recoilButton, recoilButton + 400).includes("panel.hostWidget.driverRecoil")) {
+  fail("Recoil toggle must bind driverRecoil");
 }
 const widget = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8");
 if (!widget.includes('op: "start"') || !widget.includes('op: "stop"') || !widget.includes('op: "calibrate"') || !widget.includes("settleStatusError")) {
   fail("widget must call driver commands through the CLI helper");
+}
+if (!widget.includes("function setDriverRecoil") || !widget.includes('["driver", "recoil", enabled ? "on" : "off"]')) {
+  fail("widget must set recoil through a fixed argv tail");
+}
+if (!widget.includes("driverRecoilArgv") || !widget.includes("driverRecoilSupported")) {
+  fail("widget must track recoil support and call driverRecoilArgv");
 }
 if (!widget.includes("dismissHeldDriverError")) fail("widget must dismiss a held driver error");
 if (!panel.includes("dismissHeldDriverError")) fail("opening the panel must dismiss a held driver error");
