@@ -125,6 +125,46 @@ if (!panel.includes('text: "AimBorder"')) fail("panel must keep the AimBorder se
 if (!panel.includes('textFormat: Text.PlainText')) fail("panel must force plain text");
 if (!panel.includes('import "PanelNav.js" as PanelNav')) fail("panel must import the navigation helper");
 if (!panel.includes("function openFromKeyboard")) fail("panel must open from the keyboard");
+const placeStart = panel.indexOf("function placeKeyboardCursor()");
+const placeEnd = panel.indexOf("\n    function ", placeStart + 1);
+if (placeStart < 0 || placeEnd < 0) fail("placeKeyboardCursor missing");
+const placeBody = panel.slice(placeStart, placeEnd);
+if (placeBody.includes("panel.keyGate")) fail("keyGate is an id, not a property of panel");
+if ((placeBody.match(/keyGate\.forceActiveFocus\(\)/g) || []).length < 2) {
+  fail("keyboard open must focus keyGate by its id, including the deferred retry");
+}
+if ((placeBody.match(/scroller\.contentY = 0/g) || []).length < 2) {
+  fail("keyboard open must start the panel at the top, including the deferred retry");
+}
+const revealStart = panel.indexOf("function revealControl(");
+const revealEnd = panel.indexOf("\n    function ", revealStart + 1);
+if (revealStart < 0 || revealEnd < 0) fail("revealControl missing");
+const revealBody = panel.slice(revealStart, revealEnd);
+if (!revealBody.includes("if (!cursorMoved)") || !revealBody.includes("scroller.contentY = 0")) {
+  fail("the first keyboard highlight must pin the panel to the top");
+}
+function qmlIds(source) {
+  const ids = [];
+  const re = /\bid:\s*([A-Za-z_][A-Za-z0-9_]*)/g;
+  let match;
+  while ((match = re.exec(source))) ids.push(match[1]);
+  return ids;
+}
+function usesIdAsProperty(source, owner, name) {
+  return new RegExp("\\b" + owner + "\\." + name + "\\b").test(source);
+}
+for (const name of qmlIds(panel)) {
+  if (name !== "panel" && usesIdAsProperty(panel, "panel", name)) {
+    fail("panel." + name + " treats an id as a property");
+  }
+}
+const gateAt = panel.indexOf("id: keyGate");
+const scrollerAt = panel.indexOf("id: scroller", gateAt);
+if (gateAt < 0 || scrollerAt < 0) fail("keyGate must wrap the flickable");
+const gateBody = panel.slice(gateAt, scrollerAt);
+for (const token of ["MouseArea", "HoverHandler", "WheelHandler", "TapHandler", "DragHandler", "PointHandler"]) {
+  if (gateBody.includes(token)) fail("keyGate must not intercept pointer events (" + token + ")");
+}
 if (!panel.includes('navKind: "stepper"')) fail("width rows must be one keyboard stop");
 if (!panel.includes("onMoveRequested") || !panel.includes("onActivateRequested") || !panel.includes("onCloseRequested")) {
   fail("panel must use the host key catcher");
@@ -164,6 +204,11 @@ if (!panel.slice(recoilButton, recoilButton + 400).includes("panel.hostWidget.dr
   fail("Recoil toggle must bind driverRecoil");
 }
 const widget = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8");
+for (const name of qmlIds(widget)) {
+  if (name !== "root" && usesIdAsProperty(widget, "root", name)) {
+    fail("root." + name + " treats an id as a property");
+  }
+}
 if (!widget.includes('showPanel("keyboard")') || !widget.includes("openFromKeyboard")) {
   fail("BarWidget.open must highlight from the keyboard");
 }

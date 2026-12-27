@@ -91,12 +91,15 @@ Panel {
         if (!opened)
             return
         cursorMoved = false
+        // keyGate is an id in this document, not a property of panel.
         keyGate.forceActiveFocus()
+        scroller.contentY = 0
         applyNav(PanelNav.beginCursor(collectControls()), true)
         Qt.callLater(function() {
             if (!panel.opened || panel.cursorMoved)
                 return
-            panel.keyGate.forceActiveFocus()
+            keyGate.forceActiveFocus()
+            scroller.contentY = 0
             panel.applyNav(PanelNav.beginCursor(panel.collectControls()), true)
         })
     }
@@ -304,6 +307,13 @@ Panel {
     function revealControl(item) {
         if (!item || !scroller.contentItem)
             return
+        // The first highlight is the top control. Following that control's
+        // own y clips the title. Arrows set cursorMoved, and only then does
+        // the view follow the control.
+        if (!cursorMoved) {
+            scroller.contentY = 0
+            return
+        }
         var pos = item.mapToItem(scroller.contentItem, 0, 0)
         if (!pos || pos.y === undefined)
             return
@@ -388,6 +398,8 @@ Panel {
             }
             onActivateRequested: panel.handleActivate(false)
 
+            // Focus only. No pointer handler, so clicks, hover, and the
+            // wheel reach the flickable and the controls inside it.
             Item {
                 id: keyGate
                 anchors.fill: parent
