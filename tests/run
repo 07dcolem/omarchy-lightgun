@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.lightgun") fail("unexpected plugin id");
 if (manifest.name !== "Lightgun") fail("unexpected plugin name");
-if (manifest.version !== "0.3.0") fail("unexpected version");
+if (manifest.version !== "0.3.1") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -127,6 +127,22 @@ if (!panel.includes("anchorItem: panel.anchorItem")) fail("KeyboardPanel must an
 for (const label of ["Driver", 'label: "Start"', 'label: "Stop"', 'label: "Calibrate"', "Auto-start driver with games", 'label: "Recoil"', "revealControl"]) {
   if (!panel.includes(label)) fail("panel missing " + label);
 }
+if (!panel.includes("readonly property real bottomGap: Style.space(8)")) fail("panel must pad the bottom of the scroll body");
+if (!panel.includes("column.implicitHeight + bottomGap")) fail("scroll body must include the column and the bottom gap");
+if (!panel.includes("contentHeight: panel.scrollBody")) fail("flickable content height must be the scroll body");
+if (!panel.includes("Math.min(panel.scrollBody, 640)")) fail("fitted panel height must use the same scroll body");
+if (!panel.includes("id: scrollRail")) fail("panel must show a scroll indicator");
+const railAt = panel.indexOf("id: scrollRail");
+const railBody = panel.slice(railAt, railAt + 1800);
+if (!railBody.includes("visible: scroller.overflows")) fail("scroll indicator must stay visible while content overflows");
+if (!railBody.includes("enabled: false")) fail("scroll indicator must not take clicks or the wheel");
+if (!railBody.includes("Commons.Color.popups.text") || !railBody.includes("Commons.Color.popups.border")) {
+  fail("scroll indicator must use popup theme colors");
+}
+if (panel.includes("ScrollBar")) fail("panel must not use a fading ScrollBar");
+if (!panel.includes("scroller.width - (scroller.overflows ? scroller.railReserve : 0)")) {
+  fail("overflow must reserve a gutter so the indicator does not cover controls");
+}
 if (!panel.includes("driverRecoilSupported") || !panel.includes("setDriverRecoil")) {
   fail("Recoil toggle must follow driverRecoilSupported and call setDriverRecoil");
 }
@@ -209,6 +225,7 @@ for (const phrase of [
   "io.github.07dcolem.lightgun",
   "io.github.07dcolem.aimborder",
   "0.3.0",
+  "Version 0.3.1",
   "omarchy plugin add",
   "omarchy plugin validate",
   "./tests/run",

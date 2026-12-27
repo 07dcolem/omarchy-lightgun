@@ -41,6 +41,15 @@ Panel {
         close()
     }
 
+    // KeyboardPanel rounds the card, then sizes the content area to that
+    // total minus the insets. The flickable clips. A content height equal
+    // to the column leaves the last control on the clip, and a shortfall
+    // under one pixel never becomes scrollable. This gap is part of the
+    // scroll height, so a fitting panel grows to include it and a capped
+    // panel can scroll the last control clear of the edge.
+    readonly property real bottomGap: Style.space(8)
+    readonly property real scrollBody: column.implicitHeight + bottomGap
+
     function revealControl(item) {
         if (!item || !scroller.contentItem)
             return
@@ -82,7 +91,7 @@ Panel {
         open: panel.opened
         focusTarget: keyCatcher
         contentWidth: keyboard.fittedContentWidth(Style.space(360))
-        contentHeight: keyboard.fittedContentHeight(Math.min(column.implicitHeight, 640))
+        contentHeight: keyboard.fittedContentHeight(Math.min(panel.scrollBody, 640))
 
         PanelKeyCatcher {
             id: keyCatcher
@@ -92,16 +101,24 @@ Panel {
 
             Flickable {
                 id: scroller
+                // More than a pixel of overflow, and only once the viewport
+                // has a real height. The stock scroll bar fades while idle,
+                // so the rail below is what shows that this moves.
+                readonly property bool overflows: height > 0 && contentHeight > height + 1
+                readonly property real railThickness: Style.space(4)
+                readonly property real railReserve: railThickness + Style.space(6)
+
                 anchors.fill: parent
                 contentWidth: width
-                contentHeight: column.implicitHeight
+                contentHeight: panel.scrollBody
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                interactive: contentHeight > height + 1
+                flickableDirection: Flickable.VerticalFlick
+                interactive: overflows
 
                 Column {
                     id: column
-                    width: scroller.width
+                    width: scroller.width - (scroller.overflows ? scroller.railReserve : 0)
                     spacing: 8
 
                     Text {
@@ -478,6 +495,40 @@ Panel {
                             font.pixelSize: 12
                         }
                     }
+                }
+            }
+
+            // Sits in the gutter reserved above. Disabled so clicks and the
+            // wheel fall through to the flickable. Stays up while overflowing.
+            Item {
+                id: scrollRail
+                enabled: false
+                visible: scroller.overflows
+                z: 1
+                anchors.top: scroller.top
+                anchors.bottom: scroller.bottom
+                anchors.right: scroller.right
+                width: scroller.railThickness
+
+                readonly property real thumbHeight: !scroller.overflows || height <= 0 || scroller.contentHeight <= 0
+                    ? 0
+                    : Math.min(height, Math.max(Style.space(16), height * scroller.height / scroller.contentHeight))
+                readonly property real thumbTravel: Math.max(0, height - thumbHeight)
+                readonly property real thumbY: !scroller.overflows
+                    ? 0
+                    : thumbTravel * Math.max(0, Math.min(1, scroller.contentY / Math.max(1, scroller.contentHeight - scroller.height)))
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: width / 2
+                    color: Commons.Color.popups.border
+                }
+                Rectangle {
+                    y: scrollRail.thumbY
+                    width: parent.width
+                    height: scrollRail.thumbHeight
+                    radius: width / 2
+                    color: Commons.Color.popups.text
                 }
             }
         }
