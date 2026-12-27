@@ -14,6 +14,7 @@ const {
   driverRecoilArgv,
   settleStatusError,
   dismissHeldDriverError,
+  shouldPublishMarker,
 } = require("../AimBorderCli.js");
 
 const SAMPLE = `{
@@ -458,6 +459,14 @@ test("other command results keep the previous status-error behavior", () => {
   const kept = dismissHeldDriverError(false, "AimBorder timed out.");
   assert.equal(kept.holdDriverError, false);
   assert.equal(kept.statusError, "AimBorder timed out.");
+});
+
+test("marker reports wait until aimborder status succeeds and stop when it is missing", () => {
+  assert.equal(shouldPublishMarker(false, true), true);
+  assert.equal(shouldPublishMarker(true, true), false);
+  assert.equal(shouldPublishMarker(false, false), false);
+  assert.equal(shouldPublishMarker(true, false), false);
+  assert.equal(shouldPublishMarker(undefined, true), false);
 });
 
 test("clampWidth keeps primary and outer widths inside the CLI ranges", () => {

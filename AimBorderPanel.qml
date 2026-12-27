@@ -9,11 +9,12 @@ Panel {
     property Item anchorItem: null
     property var hostWidget: null
 
-    moduleName: "io.github.07dcolem.aimborder"
-    ipcTarget: "io.github.07dcolem.aimborder"
+    moduleName: "io.github.07dcolem.lightgun"
+    ipcTarget: "io.github.07dcolem.lightgun"
     manageIpc: false
 
     readonly property bool missing: hostWidget !== null && hostWidget.missingBinary
+    readonly property bool relMissing: hostWidget !== null && hostWidget.relMissing
     readonly property var presetModel: hostWidget !== null ? hostWidget.presetNames : []
     readonly property var profileModel: {
         var names = ["default"]
@@ -63,6 +64,7 @@ Panel {
         if (opened && hostWidget) {
             hostWidget.dismissHeldDriverError()
             hostWidget.refreshStatus()
+            hostWidget.requestRelStatus("panel")
         }
         if (opened) {
             Qt.callLater(function() {
@@ -104,10 +106,19 @@ Panel {
 
                     Text {
                         width: parent.width
-                        text: "AimBorder"
+                        text: "Lightgun"
                         textFormat: Text.PlainText
                         color: Commons.Color.popups.text
                         font.pixelSize: 16
+                        font.bold: true
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "AimBorder"
+                        textFormat: Text.PlainText
+                        color: Commons.Color.popups.text
+                        font.pixelSize: 14
                         font.bold: true
                     }
 
@@ -118,7 +129,7 @@ Panel {
 
                         Text {
                             width: parent.width
-                            text: "AimBorder is not on PATH."
+                            text: "aimborder is not installed"
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             color: Commons.Color.popups.text
@@ -126,7 +137,7 @@ Panel {
                         }
                         Text {
                             width: parent.width
-                            text: "Install aimborder and put it on PATH, for example ~/.local/bin/aimborder. The bar will stay in this warning until the program can be run. Press Retry after installing it."
+                            text: "Border and driver controls need aimborder on PATH, for example ~/.local/bin/aimborder. Press Retry after installing it. Relative mouse mode stays available on its own."
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             color: Commons.Color.popups.text
@@ -387,6 +398,84 @@ Panel {
                                 if (panel.hostWidget)
                                     panel.hostWidget.stepWidth("outer", 0.5)
                             }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: "Relative mouse mode"
+                        textFormat: Text.PlainText
+                        color: Commons.Color.popups.text
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+
+                    Column {
+                        width: parent.width
+                        spacing: 8
+                        visible: panel.relMissing
+
+                        Text {
+                            width: parent.width
+                            text: "lightgun-relmouse is not installed"
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Text {
+                            width: parent.width
+                            text: "Relative mouse mode needs lightgun-relmouse on PATH. Press Retry after installing it. AimBorder and driver controls stay available on their own."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        ActionButton {
+                            label: "Retry"
+                            onActivated: {
+                                if (panel.hostWidget)
+                                    panel.hostWidget.retryRelMouse()
+                            }
+                        }
+                    }
+
+                    Column {
+                        width: parent.width
+                        spacing: 8
+                        visible: !panel.relMissing
+
+                        Text {
+                            width: parent.width
+                            text: panel.hostWidget ? panel.hostWidget.relLine : "Waiting for lightgun-relmouse status."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Text {
+                            width: parent.width
+                            visible: panel.hostWidget !== null && panel.hostWidget.relError !== ""
+                            text: panel.hostWidget ? panel.hostWidget.relError : ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.accent
+                            font.pixelSize: 13
+                        }
+                        ActionButton {
+                            label: panel.hostWidget !== null && panel.hostWidget.relEngaged ? "Turn relative mouse off" : "Turn relative mouse on"
+                            onActivated: {
+                                if (panel.hostWidget)
+                                    panel.hostWidget.toggleRelMouse()
+                            }
+                        }
+                        Text {
+                            width: parent.width
+                            text: "For Wine/Proton raw-input games; leave off for RetroArch/MAME."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 12
                         }
                     }
                 }

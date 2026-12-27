@@ -296,6 +296,12 @@ function dismissHeldDriverError(hold, error) {
   };
 }
 
+// Marker reports call aimborder. Skip them until a status call has shown
+// the program is present, and keep skipping while it is missing.
+function shouldPublishMarker(missingBinary, statusReady) {
+  return missingBinary === false && statusReady === true;
+}
+
 function buildArgv(action, extra) {
   if (action === "status") return TIMEOUT_PREFIX.concat(["status", "--json"]);
   if (SIMPLE_COMMANDS[action] === true) return TIMEOUT_PREFIX.concat([action]);
@@ -363,6 +369,7 @@ if (typeof module !== "undefined" && module.exports) {
     driverView: driverView,
     driverRecoilArgv: driverRecoilArgv,
     settleStatusError: settleStatusError,
-    dismissHeldDriverError: dismissHeldDriverError
+    dismissHeldDriverError: dismissHeldDriverError,
+    shouldPublishMarker: shouldPublishMarker
   };
 }

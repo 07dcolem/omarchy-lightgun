@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Static checks and unit tests for the AimBorder plugin tree.
+# Static checks and unit tests for the Lightgun plugin tree.
 set -euo pipefail
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd -- "$root"
 
 if ! command -v node >/dev/null 2>&1; then
-  printf 'node is required to test AimBorder\n' >&2
+  printf 'node is required to test Lightgun\n' >&2
   exit 1
 fi
 
@@ -24,9 +24,9 @@ function fail(message) {
 }
 
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
-if (manifest.id !== "io.github.07dcolem.aimborder") fail("unexpected plugin id");
-if (manifest.name !== "AimBorder") fail("unexpected plugin name");
-if (manifest.version !== "0.2.0") fail("unexpected version");
+if (manifest.id !== "io.github.07dcolem.lightgun") fail("unexpected plugin id");
+if (manifest.name !== "Lightgun") fail("unexpected plugin name");
+if (manifest.version !== "0.3.0") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -34,8 +34,11 @@ if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.ki
 if (!manifest.entryPoints || manifest.entryPoints.barWidget !== "BarWidget.qml") {
   fail("barWidget entry point must be BarWidget.qml");
 }
-if (!manifest.barWidget || manifest.barWidget.displayName !== "AimBorder") {
-  fail("bar widget display name must be AimBorder");
+if (!manifest.barWidget || manifest.barWidget.displayName !== "Lightgun") {
+  fail("bar widget display name must be Lightgun");
+}
+if (manifest.barWidget.description !== "Bar controls for lightgun borders (AimBorder), driver controls, and relative mouse mode (lightgun-relmouse).") {
+  fail("bar widget description mismatch");
 }
 if (manifest.barWidget.allowMultiple !== false) fail("allowMultiple must be false");
 const rawManifest = fs.readFileSync(manifestPath, "utf8");
@@ -47,11 +50,14 @@ const required = [
   "manifest.json",
   "AimBorderCli.js",
   "AimBorderMarker.js",
+  "RelMouseCli.js",
   "BarWidget.qml",
   "AimBorderPanel.qml",
   "README.md",
   "LICENSE",
   "tests/cli.test.mjs",
+  "tests/marker.test.mjs",
+  "tests/relmouse.test.mjs",
   "tests/run",
 ];
 for (const rel of required) {
@@ -102,7 +108,18 @@ function walk(dir) {
 walk(root);
 
 const panel = fs.readFileSync(path.join(root, "AimBorderPanel.qml"), "utf8");
+if (!panel.includes('moduleName: "io.github.07dcolem.lightgun"')) fail("panel moduleName must match the plugin id");
+if (!panel.includes('ipcTarget: "io.github.07dcolem.lightgun"')) fail("panel ipcTarget must match the plugin id");
 if (!panel.includes("manageIpc: false")) fail("panel must set manageIpc: false");
+if (!panel.includes('text: "Relative mouse mode"')) fail("panel must title the relative mouse section");
+if (!panel.includes('text: "lightgun-relmouse is not installed"')) fail("panel must name a missing relative-mouse tool");
+if (!panel.includes('text: "aimborder is not installed"')) fail("panel must name a missing aimborder tool");
+if (!panel.includes("retryRelMouse")) fail("relative mouse retry must call retryRelMouse");
+if (!panel.includes("toggleRelMouse")) fail("relative mouse toggle must call toggleRelMouse");
+if (!panel.includes("For Wine/Proton raw-input games; leave off for RetroArch/MAME")) {
+  fail("panel must keep the relative-mouse hint");
+}
+if (!panel.includes('text: "AimBorder"')) fail("panel must keep the AimBorder section");
 if (!panel.includes('textFormat: Text.PlainText')) fail("panel must force plain text");
 if (!panel.includes("KeyboardPanel {")) fail("panel must host a KeyboardPanel");
 if (!panel.includes("open: panel.opened")) fail("KeyboardPanel open must bind panel.opened");
@@ -173,10 +190,51 @@ if (widget.slice(markerStart).includes("runCommand")) {
   fail("marker reports must not use the status command queue");
 }
 if (!widget.includes('import "AimBorderMarker.js"')) fail("widget must use the marker helper");
+if (!widget.includes('import "RelMouseCli.js"')) fail("widget must use the relative-mouse helper");
+if (!widget.includes("shouldPublishMarker")) fail("marker reports must consult shouldPublishMarker");
+if (!widget.includes("requestRelStatus")) fail("widget must request relative-mouse status");
+if (!widget.includes('id: relProc')) fail("relative mouse must use its own process");
+if (!widget.includes("acceptedArgv")) fail("relative mouse argv must be allowlisted");
+if (!widget.includes('relState === "active"')) fail("the bar stripe must include active relative mouse mode");
+const flushStart = widget.indexOf("function flushMarker");
+const flushEnd = widget.indexOf("function ", flushStart + "function flushMarker".length);
+if (flushStart < 0 || flushEnd < 0 || !widget.slice(flushStart, flushEnd).includes("shouldPublishMarker")) {
+  fail("flushMarker must skip reports when aimborder is missing");
+}
 const license = fs.readFileSync(path.join(root, "LICENSE"), "utf8");
 if (!license.includes("Copyright (c) 2026 Dylan Coleman")) fail("license copyright mismatch");
 const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
 if (!readme.includes("not affiliated")) fail("readme must include the non-affiliation note");
+for (const phrase of [
+  "io.github.07dcolem.lightgun",
+  "io.github.07dcolem.aimborder",
+  "0.3.0",
+  "omarchy plugin add",
+  "omarchy plugin validate",
+  "./tests/run",
+  "omarchy plugin remove",
+  "lightgun-relmouse",
+  "lightgun moves the cursor but the crosshair doesn't move in Proton game",
+  "Sinden mouse stops when game launches",
+  "border hidden behind fullscreen game",
+  "pointer stuck at screen corners in Wine",
+  "raw input ignores absolute mouse",
+  "10189",
+  "7429",
+  "Hyprland 0.57",
+  "Omarchy 4.6",
+  "GE-Proton11-5",
+  "V2.05",
+  "GrabPointer",
+  "GrabFullscreen",
+  "WINEDLLOVERRIDES",
+  "Disc0-LightgunMad",
+  "argonlefou",
+  "BepInEx",
+  "Sinden Technology Ltd",
+]) {
+  if (!readme.includes(phrase)) fail("readme missing " + phrase);
+}
 NODE
 
 link=$(find -P "$root" -path "$root/.git" -prune -o -type l -print)
@@ -185,7 +243,7 @@ if [[ -n "$link" ]]; then
   exit 1
 fi
 
-node --test tests/cli.test.mjs tests/marker.test.mjs
+node --test tests/cli.test.mjs tests/marker.test.mjs tests/relmouse.test.mjs
 
 if command -v omarchy >/dev/null 2>&1; then
   omarchy plugin validate "$root"

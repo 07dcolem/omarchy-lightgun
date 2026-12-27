@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "io.github.07dcolem.aimborder",
-  "name": "AimBorder",
-  "version": "0.2.0",
+  "id": "io.github.07dcolem.lightgun",
+  "name": "Lightgun",
+  "version": "0.3.0",
   "author": "Dylan Coleman",
   "license": "MIT",
   "kinds": ["bar-widget"],
@@ -10,8 +10,8 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "AimBorder",
-    "description": "Bar toggle and quick settings for the AimBorder screen-border overlay.",
+    "displayName": "Lightgun",
+    "description": "Bar controls for lightgun borders (AimBorder), driver controls, and relative mouse mode (lightgun-relmouse).",
     "category": "Utilities",
     "allowMultiple": false,
     "defaultSection": "right",

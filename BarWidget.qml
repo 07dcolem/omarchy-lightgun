@@ -6,6 +6,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "AimBorderCli.js" as AimCli
 import "AimBorderMarker.js" as AimMarker
+import "RelMouseCli.js" as RelCli
 
 BarWidget {
     id: root
@@ -38,6 +39,27 @@ BarWidget {
     property bool driverAutostart: false
     property bool driverRecoilSupported: false
     property bool driverRecoil: false
+
+    // lightgun-relmouse is optional and independent of aimborder.
+    // relMissing stops further probes until Retry. There is no timer.
+    property bool relMissing: false
+    property bool relReady: false
+    property bool relRunning: false
+    property string relState: ""
+    property bool relGrabbed: false
+    property string relDeviceName: ""
+    property string relLine: "Waiting for lightgun-relmouse status."
+    property string relError: ""
+    readonly property bool relEngaged: relRunning === true || relState === "active" || relState === "starting" || relState === "waiting"
+    property var relQueue: []
+    property bool relWantStatus: false
+    property string relKind: ""
+    property string relOutBuf: ""
+    property string relErrBuf: ""
+    property bool relCapped: false
+    property bool relExitHandled: true
+    property int relSerial: 0
+    property int relSettled: 0
 
     // Icon position for the overlay hint. Kept off the status command queue
     // so a missing marker subcommand cannot mark aimborder as missing.
@@ -79,14 +101,30 @@ BarWidget {
     readonly property string crosshairGlyph: "\u{F01A4}"
     readonly property string buttonLabel: crosshairGlyph
 
+    readonly property bool showAttention: missingBinary || borderVisible || relState === "active"
+
     readonly property string tooltipMessage: {
+        if (missingBinary && relMissing)
+            return "Lightgun. aimborder and lightgun-relmouse are not on PATH. Left-click opens settings."
         if (missingBinary)
-            return "AimBorder is not on PATH. Install aimborder, for example at ~/.local/bin/aimborder."
-        if (!statusReady)
-            return "AimBorder. Left-click opens settings."
-        if (borderVisible)
-            return "AimBorder on (" + aspectLabel + "). Left-click settings, right-click hides, middle-click cycles aspect."
-        return "AimBorder off. Left-click settings, right-click shows, middle-click cycles aspect."
+            return "AimBorder is not on PATH. Left-click opens settings."
+        if (!statusReady && !relReady)
+            return "Lightgun. Left-click opens settings."
+        var borderBit = !statusReady ? "AimBorder status pending." : borderVisible ? ("Border on (" + aspectLabel + ").") : "Border off."
+        var relBit = "Relative mouse status pending."
+        if (relMissing)
+            relBit = "Relative mouse tool is not on PATH."
+        else if (relState === "active")
+            relBit = "Relative mouse on."
+        else if (relState === "waiting")
+            relBit = "Relative mouse waiting for a device."
+        else if (relState === "starting")
+            relBit = "Relative mouse starting."
+        else if (relState === "error")
+            relBit = "Relative mouse error."
+        else if (relReady)
+            relBit = "Relative mouse off."
+        return borderBit + " " + relBit + " Left-click settings, right-click toggles the border, middle-click cycles the border."
     }
 
     readonly property string summaryLine: {
@@ -211,6 +249,167 @@ BarWidget {
         runCommand(AimCli.driverRecoilArgv(["driver", "recoil", enabled ? "on" : "off"]))
     }
 
+    function requestRelStatus(reason) {
+        if (unloaded)
+            return
+        if (!RelCli.shouldProbe(relMissing, reason))
+            return
+        relWantStatus = true
+        pumpRel()
+    }
+
+    function retryRelMouse() {
+        if (unloaded || !RelCli.shouldProbe(true, "retry"))
+            return
+        relMissing = false
+        relError = ""
+        relWantStatus = true
+        pumpRel()
+    }
+
+    function toggleRelMouse() {
+        if (unloaded || relMissing)
+            return
+        var argv = RelCli.buildArgv("toggle")
+        if (!RelCli.acceptedArgv(argv))
+            return
+        var next = relQueue.slice()
+        next.push(argv)
+        relQueue = next
+        pumpRel()
+    }
+
+    function pumpRel() {
+        if (unloaded || relProc.running || relKind !== "")
+            return
+        if (relQueue.length > 0) {
+            if (relMissing) {
+                relQueue = []
+                return
+            }
+            var nextQueue = relQueue.slice()
+            var argv = nextQueue.shift()
+            relQueue = nextQueue
+            beginRel("command", argv)
+            return
+        }
+        if (relWantStatus) {
+            relWantStatus = false
+            if (relMissing)
+                return
+            beginRel("status", RelCli.buildArgv("status"))
+        }
+    }
+
+    function beginRel(kind, argv) {
+        if (!RelCli.acceptedArgv(argv))
+            return
+        relOutBuf = ""
+        relErrBuf = ""
+        relCapped = false
+        relExitHandled = false
+        relSerial += 1
+        relKind = kind
+        relProc.command = argv
+        relProc.running = true
+    }
+
+    function captureRel(which, line) {
+        if (relCapped || typeof line !== "string")
+            return
+        var current = which === "out" ? relOutBuf : relErrBuf
+        var addition = current.length > 0 ? ("\n" + line) : line
+        if (current.length + addition.length > streamCap) {
+            relCapped = true
+            if (which === "out")
+                relOutBuf = (current + addition).slice(0, streamCap)
+            if (relProc.running && typeof relProc.signal === "function")
+                relProc.signal(15)
+            return
+        }
+        if (which === "out")
+            relOutBuf = current + addition
+        else
+            relErrBuf = current + addition
+    }
+
+    function finishRel(exitCode, exitStatus) {
+        if (relExitHandled)
+            return
+        relExitHandled = true
+        relSettled = relSerial
+        var kind = relKind
+        var text = relOutBuf
+        var errText = relErrBuf
+        var capped = relCapped
+        relKind = ""
+        relOutBuf = ""
+        relErrBuf = ""
+        relCapped = false
+        if (unloaded)
+            return
+
+        if (exitCode === 126 || exitCode === 127) {
+            markRelMissing()
+            return
+        }
+        var parsedOk = false
+        var parsedStatus = null
+        if ((kind === "status" || kind === "command") && exitCode === 0 && !capped) {
+            var parsed = RelCli.parseStatusJson(text)
+            parsedOk = parsed.ok === true
+            if (parsedOk)
+                parsedStatus = parsed.status
+        }
+        var settled = RelCli.settleStatusError({
+            kind: kind,
+            exitCode: exitCode,
+            exitStatus: exitStatus,
+            capped: capped,
+            parsedOk: parsedOk,
+            errText: errText
+        })
+        relError = settled.statusError
+        if (settled.applyStatus && parsedStatus)
+            applyRelStatus(parsedStatus)
+        if (kind === "command" && !relMissing && RelCli.shouldProbe(relMissing, "command-done"))
+            relWantStatus = true
+        pumpRel()
+    }
+
+    function markRelMissing() {
+        relMissing = true
+        relReady = false
+        relRunning = false
+        relState = ""
+        relGrabbed = false
+        relDeviceName = ""
+        relLine = "lightgun-relmouse is not installed"
+        relError = ""
+        relQueue = []
+        relWantStatus = false
+    }
+
+    function applyRelStatus(status) {
+        relMissing = false
+        relReady = true
+        relRunning = status.running === true
+        relState = typeof status.state === "string" ? status.state : ""
+        relGrabbed = status.grabbed === true
+        relDeviceName = typeof status.device_name === "string" ? status.device_name : ""
+        relLine = RelCli.statusLine(status)
+    }
+
+    function stopRelProc() {
+        relQueue = []
+        relWantStatus = false
+        if (relProc.running) {
+            if (typeof relProc.signal === "function")
+                relProc.signal(15)
+            relProc.running = false
+        }
+    }
+
     function stepWidth(which, delta) {
         var current = which === "primary" ? primaryWidth : which === "outer" ? outerWidth : NaN
         var next = AimCli.clampWidth(which, current + delta)
@@ -306,6 +505,8 @@ BarWidget {
             streamCapped = true
             if (which === "out")
                 outBuf = (current + addition).slice(0, streamCap)
+            if (cliProc.running && typeof cliProc.signal === "function")
+                cliProc.signal(15)
             return
         }
         if (which === "out")
@@ -373,6 +574,11 @@ BarWidget {
         wantStatus = false
         holdDriverError = false
         statusError = ""
+        markerDelay.stop()
+        markerQueuedArgv = []
+        markerQueuedOp = ""
+        markerQueuedMonitor = ""
+        markerQueuedKey = ""
     }
 
     function applyStatus(status) {
@@ -398,6 +604,7 @@ BarWidget {
         driverAutostart = driver.autostart === true
         driverRecoilSupported = driver.recoilSupported === true
         driverRecoil = driver.recoil === true
+        scheduleMarker()
     }
 
     function stopCli() {
@@ -410,6 +617,7 @@ BarWidget {
                 cliProc.signal(15)
             cliProc.running = false
         }
+        stopRelProc()
         requestMarkerClear()
     }
 
@@ -449,13 +657,13 @@ BarWidget {
     }
 
     function scheduleMarker() {
-        if (unloaded || markerGeometryKey === "")
+        if (unloaded || markerGeometryKey === "" || !AimCli.shouldPublishMarker(missingBinary, statusReady))
             return
         markerDelay.restart()
     }
 
     function flushMarker() {
-        if (unloaded)
+        if (unloaded || !AimCli.shouldPublishMarker(missingBinary, statusReady))
             return
         if (shellPid <= 1)
             shellPid = AimMarker.parsePid(selfStatus.text())
@@ -528,11 +736,15 @@ BarWidget {
             reportedMonitor = ""
             reportedKey = ""
         }
-        if (markerClearAfter || unloaded) {
+        if (markerClearAfter || unloaded || missingBinary) {
             markerQueuedArgv = []
             markerQueuedOp = ""
             markerQueuedMonitor = ""
             markerQueuedKey = ""
+            if (missingBinary) {
+                markerClearAfter = false
+                return
+            }
             markerClearAfter = false
             if (op !== "clear" && reportedMonitor !== "") {
                 var clearArgv = AimMarker.markerArgv("clear", reportedMonitor, 0)
@@ -560,6 +772,10 @@ BarWidget {
         markerQueuedOp = ""
         markerQueuedMonitor = ""
         markerQueuedKey = ""
+        if (missingBinary) {
+            markerClearAfter = false
+            return
+        }
         if (markerProc.running) {
             markerClearAfter = true
             return
@@ -594,7 +810,7 @@ BarWidget {
         anchors.top: button.top
         anchors.bottom: button.bottom
         width: 3
-        visible: !root.vertical && (root.missingBinary || root.borderVisible)
+        visible: !root.vertical && root.showAttention
         color: Commons.Color.accent
         z: 2
     }
@@ -604,7 +820,7 @@ BarWidget {
         anchors.right: button.right
         anchors.bottom: button.bottom
         height: 3
-        visible: root.vertical && (root.missingBinary || root.borderVisible)
+        visible: root.vertical && root.showAttention
         color: Commons.Color.accent
         z: 2
     }
@@ -695,6 +911,35 @@ BarWidget {
     }
 
     Process {
+        id: relProc
+        stdout: SplitParser {
+            onRead: function(data) {
+                root.captureRel("out", data)
+            }
+        }
+        stderr: SplitParser {
+            onRead: function(data) {
+                root.captureRel("err", data)
+            }
+        }
+        onExited: function(exitCode, exitStatus) {
+            root.finishRel(exitCode, exitStatus)
+        }
+        onRunningChanged: {
+            if (relProc.running || root.relKind === "")
+                return
+            var serial = root.relSerial
+            Qt.callLater(function() {
+                if (root.relSettled === serial || root.relSerial !== serial)
+                    return
+                if (root.relExitHandled || root.relKind === "")
+                    return
+                root.finishRel(127, 1)
+            })
+        }
+    }
+
+    Process {
         id: cliProc
         stdout: SplitParser {
             onRead: function(data) {
@@ -725,6 +970,7 @@ BarWidget {
 
     Component.onCompleted: {
         refreshStatus()
+        requestRelStatus("startup")
         scheduleMarker()
     }
     Component.onDestruction: stopCli()
