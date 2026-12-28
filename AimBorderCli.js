@@ -135,7 +135,9 @@ function emptyDriver() {
     autostart: false,
     message: "",
     recoil_supported: false,
-    recoil: false
+    recoil: false,
+    recoil_p2_supported: false,
+    recoil_p2: false
   };
 }
 
@@ -151,9 +153,11 @@ function parseDriver(value) {
     state: state,
     autostart: value.autostart === true,
     message: plainSnippet(value.message),
-    // null or a missing field means this build does not offer recoil.
+    // null or a missing field means this build does not offer that recoil switch.
     recoil_supported: typeof value.recoil === "boolean",
-    recoil: value.recoil === true
+    recoil: value.recoil === true,
+    recoil_p2_supported: typeof value.recoil_p2 === "boolean",
+    recoil_p2: value.recoil_p2 === true
   };
 }
 
@@ -165,7 +169,9 @@ function driverView(status) {
       message: "",
       autostart: false,
       recoilSupported: false,
-      recoil: false
+      recoil: false,
+      recoilP2Supported: false,
+      recoilP2: false
     };
   }
   var line = "Driver unavailable.";
@@ -178,7 +184,9 @@ function driverView(status) {
     message: typeof status.driver_message === "string" ? status.driver_message : "",
     autostart: status.driver_autostart === true,
     recoilSupported: status.driver_recoil_supported === true,
-    recoil: status.driver_recoil === true
+    recoil: status.driver_recoil === true,
+    recoilP2Supported: status.driver_recoil_p2_supported === true,
+    recoilP2: status.driver_recoil_p2 === true
   };
 }
 
@@ -221,7 +229,9 @@ function parseStatusJson(input) {
       driver_autostart: driver.autostart,
       driver_message: driver.message,
       driver_recoil_supported: driver.recoil_supported === true,
-      driver_recoil: driver.recoil === true
+      driver_recoil: driver.recoil === true,
+      driver_recoil_p2_supported: driver.recoil_p2_supported === true,
+      driver_recoil_p2: driver.recoil_p2 === true
     }
   };
 }
@@ -319,6 +329,10 @@ function buildArgv(action, extra) {
       if (!extra || (extra.state !== "on" && extra.state !== "off")) return null;
       return TIMEOUT_PREFIX.concat(["driver", "recoil", extra.state]);
     }
+    if (op === "recoil-p2") {
+      if (!extra || (extra.state !== "on" && extra.state !== "off" && extra.state !== "toggle")) return null;
+      return TIMEOUT_PREFIX.concat(["driver", "recoil-p2", extra.state]);
+    }
     return null;
   }
 
@@ -358,6 +372,14 @@ function driverRecoilArgv(parts) {
   return buildArgv("driver", { op: "recoil", state: parts[2] });
 }
 
+// Fixed argv for `aimborder driver recoil-p2 on|off|toggle`.
+function driverRecoilP2Argv(parts) {
+  if (!Array.isArray(parts) || parts.length !== 3) return null;
+  if (parts[0] !== "driver" || parts[1] !== "recoil-p2") return null;
+  if (parts[2] !== "on" && parts[2] !== "off" && parts[2] !== "toggle") return null;
+  return buildArgv("driver", { op: "recoil-p2", state: parts[2] });
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     MAX_STATUS_BYTES: MAX_STATUS_BYTES,
@@ -368,6 +390,7 @@ if (typeof module !== "undefined" && module.exports) {
     plainSnippet: plainSnippet,
     driverView: driverView,
     driverRecoilArgv: driverRecoilArgv,
+    driverRecoilP2Argv: driverRecoilP2Argv,
     settleStatusError: settleStatusError,
     dismissHeldDriverError: dismissHeldDriverError,
     shouldPublishMarker: shouldPublishMarker

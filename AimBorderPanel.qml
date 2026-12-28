@@ -18,6 +18,7 @@ Panel {
     readonly property bool relMissing: hostWidget !== null && hostWidget.relMissing
     readonly property bool driverControls: hostWidget !== null && hostWidget.driverSupported === true
     readonly property bool recoilControl: hostWidget !== null && hostWidget.driverRecoilSupported === true
+    readonly property bool recoilP2Control: hostWidget !== null && hostWidget.driverRecoilP2Supported === true
 
     // Keyboard cursor. Mouse-open stays quiet until a navigation key.
     // Keyboard-open (BarWidget.open) sets pendingKeyboardCursor first.
@@ -38,6 +39,7 @@ Panel {
     onRelMissingChanged: scheduleReconcile()
     onDriverControlsChanged: scheduleReconcile()
     onRecoilControlChanged: scheduleReconcile()
+    onRecoilP2ControlChanged: scheduleReconcile()
     onPresetModelChanged: scheduleReconcile()
     onProfileModelChanged: scheduleReconcile()
     onHostWidgetChanged: scheduleReconcile()
@@ -606,11 +608,37 @@ Panel {
                             ActionButton {
                                 navId: "driver-recoil"
                                 label: "Recoil"
+                                visible: panel.hostWidget !== null && panel.hostWidget.driverRecoilSupported && panel.hostWidget.driverRecoilP2Supported !== true
+                                selected: panel.hostWidget !== null && panel.hostWidget.driverRecoil
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.setDriverRecoil(!(panel.hostWidget.driverRecoil === true))
+                                }
+                            }
+                        }
+
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            visible: panel.hostWidget !== null && panel.hostWidget.driverRecoilP2Supported
+                            ActionButton {
+                                navId: "driver-recoil-p1"
+                                label: "P1 Recoil"
                                 visible: panel.hostWidget !== null && panel.hostWidget.driverRecoilSupported
                                 selected: panel.hostWidget !== null && panel.hostWidget.driverRecoil
                                 onActivated: {
                                     if (panel.hostWidget)
                                         panel.hostWidget.setDriverRecoil(!(panel.hostWidget.driverRecoil === true))
+                                }
+                            }
+                            ActionButton {
+                                navId: "driver-recoil-p2"
+                                label: "P2 Recoil"
+                                visible: panel.hostWidget !== null && panel.hostWidget.driverRecoilP2Supported
+                                selected: panel.hostWidget !== null && panel.hostWidget.driverRecoilP2
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.setDriverRecoilP2(!(panel.hostWidget.driverRecoilP2 === true))
                                 }
                             }
                         }
@@ -757,7 +785,7 @@ Panel {
 
                     Text {
                         width: parent.width
-                        text: "Relative mouse mode"
+                        text: "Input mode (Wine / Proton)"
                         textFormat: Text.PlainText
                         color: Commons.Color.popups.text
                         font.pixelSize: 14
@@ -779,7 +807,7 @@ Panel {
                         }
                         Text {
                             width: parent.width
-                            text: "Relative mouse mode needs lightgun-relmouse on PATH. Press Retry after installing it. AimBorder and driver controls stay available on their own."
+                            text: "1P mouse and 2P gamepads need lightgun-relmouse on PATH. Press Retry after installing it. AimBorder and driver controls stay available on their own."
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             color: Commons.Color.popups.text
@@ -800,9 +828,77 @@ Panel {
                         spacing: 8
                         visible: !panel.relMissing
 
+                        Flow {
+                            width: parent.width
+                            spacing: 6
+                            ActionButton {
+                                navId: "mode-off"
+                                label: "Off"
+                                selected: panel.hostWidget === null || panel.hostWidget.relMode === ""
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.stopRelMode()
+                                }
+                            }
+                            ActionButton {
+                                navId: "mode-1p"
+                                label: "1P Mouse"
+                                selected: panel.hostWidget !== null && panel.hostWidget.relMode === "relmouse"
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.startRelmouseMode()
+                                }
+                            }
+                            ActionButton {
+                                navId: "mode-2p"
+                                label: "2P Gamepads"
+                                selected: panel.hostWidget !== null && panel.hostWidget.relMode === "gamepad2p"
+                                onActivated: {
+                                    if (panel.hostWidget)
+                                        panel.hostWidget.startGamepad2pMode()
+                                }
+                            }
+                        }
                         Text {
                             width: parent.width
-                            text: panel.hostWidget ? panel.hostWidget.relLine : "Waiting for lightgun-relmouse status."
+                            visible: panel.hostWidget !== null && panel.hostWidget.relGunLine1 !== ""
+                            text: panel.hostWidget ? panel.hostWidget.relGunLine1 : ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Text {
+                            width: parent.width
+                            visible: panel.hostWidget !== null && panel.hostWidget.relGunLine2 !== ""
+                            text: panel.hostWidget ? panel.hostWidget.relGunLine2 : ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Text {
+                            width: parent.width
+                            visible: panel.hostWidget !== null && panel.hostWidget.relReady !== true && panel.hostWidget.relGunLine1 === "" && panel.hostWidget.relState !== "error"
+                            text: "Waiting for lightgun-relmouse status."
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 13
+                        }
+                        Text {
+                            width: parent.width
+                            visible: (panel.hostWidget === null || panel.hostWidget.relReady === true) && (panel.hostWidget === null || panel.hostWidget.relGunLine1 === "") && !(panel.hostWidget !== null && panel.hostWidget.relState === "error")
+                            text: "Off — native emulators like RetroArch and MAME don't need this"
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: Commons.Color.popups.text
+                            font.pixelSize: 12
+                        }
+                        Text {
+                            width: parent.width
+                            visible: panel.hostWidget !== null && panel.hostWidget.relGunLine1 === "" && panel.hostWidget.relState === "error"
+                            text: panel.hostWidget ? panel.hostWidget.relLine : ""
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             color: Commons.Color.popups.text
@@ -816,22 +912,6 @@ Panel {
                             wrapMode: Text.WordWrap
                             color: Commons.Color.accent
                             font.pixelSize: 13
-                        }
-                        ActionButton {
-                            navId: "rel-toggle"
-                            label: panel.hostWidget !== null && panel.hostWidget.relEngaged ? "Turn relative mouse off" : "Turn relative mouse on"
-                            onActivated: {
-                                if (panel.hostWidget)
-                                    panel.hostWidget.toggleRelMouse()
-                            }
-                        }
-                        Text {
-                            width: parent.width
-                            text: "For Wine/Proton raw-input games; leave off for RetroArch/MAME."
-                            textFormat: Text.PlainText
-                            wrapMode: Text.WordWrap
-                            color: Commons.Color.popups.text
-                            font.pixelSize: 12
                         }
                     }
                 }

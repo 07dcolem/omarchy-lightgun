@@ -54,7 +54,9 @@ function panelFixture() {
     control("outer", 76, 214),
     control("width-primary", 0, 250, { width: 320, kind: "stepper" }),
     control("width-outer", 0, 286, { width: 320, kind: "stepper" }),
-    control("rel-toggle", 0, 322, { width: 180 }),
+    control("mode-off", 0, 322, { width: 48 }),
+    control("mode-1p", 54, 322, { width: 90 }),
+    control("mode-2p", 150, 322, { width: 120 }),
   ];
 }
 
@@ -95,7 +97,7 @@ test("arrows move by laid-out rows and stay inside the row", () => {
   assert.equal(moveCursor(controls, "cycle", 0, 1).id, "driver-stop");
   assert.equal(moveCursor(controls, "driver-stop", 0, -1).id, "cycle");
   assert.equal(moveCursor(controls, "border-toggle", 0, -1).id, "border-toggle");
-  assert.equal(moveCursor(controls, "rel-toggle", 0, 1).id, "rel-toggle");
+  assert.equal(moveCursor(controls, "mode-2p", 0, 1).id, "mode-2p");
   const stayed = moveCursor(controls, "reload", 1, 0);
   assert.equal(stayed.adjust, "");
   assert.equal(stayed.activate, false);
@@ -150,7 +152,7 @@ test("dynamic presets, profiles, retries, and both widths are reachable", () => 
   assert.equal(moveCursor(controls, "profile:home", 0, 1).id, "outer");
   assert.equal(moveCursor(controls, "outer", 0, 1).id, "width-primary");
   assert.equal(moveCursor(controls, "width-primary", 0, 1).id, "width-outer");
-  assert.equal(moveCursor(controls, "width-outer", 0, 1).id, "rel-toggle");
+  assert.equal(moveCursor(controls, "width-outer", 0, 1).id, "mode-2p");
   assert.equal(activationDecision(missing, "retry-aim", true, false).activate, true);
   assert.equal(activationDecision(missing, "retry-rel", true, false).activate, true);
 });
@@ -169,7 +171,7 @@ test("width steppers adjust in place and do not activate", () => {
   assert.equal(moveCursor(controls, "width-primary", 0, 1).id, "width-outer");
   assert.equal(moveCursor(controls, "width-primary", 0, 1).adjust, "");
   assert.equal(moveCursor(controls, "width-outer", 0, -1).id, "width-primary");
-  assert.equal(moveCursor(controls, "width-outer", 0, 1).id, "rel-toggle");
+  assert.equal(moveCursor(controls, "width-outer", 0, 1).id, "mode-2p");
   assert.equal(moveCursor(controls, "outer", 0, 1).id, "width-primary");
   assert.equal(moveCursor(controls, "aspect-16x9", 1, 0).adjust, "");
   const both = moveCursor(controls, "width-primary", 1, 1);
@@ -202,7 +204,9 @@ test("activation follows the focused button once and ignores repeats", () => {
   assert.equal(activationDecision(controls, "missing", true, false).activate, false);
   assert.equal(activationDecision(controls, "preset:evening", true, false).id, "preset:evening");
   assert.equal(activationDecision(controls, "profile:home", true, false).activate, true);
-  assert.equal(activationDecision(controls, "rel-toggle", true, false).activate, true);
+  assert.equal(activationDecision(controls, "mode-off", true, false).activate, true);
+  assert.equal(activationDecision(controls, "mode-1p", true, false).activate, true);
+  assert.equal(activationDecision(controls, "mode-2p", true, false).activate, true);
   assert.equal(activationDecision(controls, "retry-aim", true, false).activate, false);
   const moved = moveCursor(controls, "aspect-16x9", 1, 0);
   assert.equal(moved.id, "aspect-4x3");
@@ -236,6 +240,78 @@ test("a disappeared control moves to a neighbor and does not activate", () => {
   );
   assert.equal(nearer.id, "right");
   assert.equal(nearer.activate, false);
+});
+
+test("P1 and P2 recoil and the input-mode row have no dead stops", () => {
+  order = 0;
+  const controls = [
+    control("driver-start", 0, 0),
+    control("driver-stop", 76, 0),
+    control("driver-calibrate", 152, 0),
+    control("driver-autostart", 0, 36, { width: 210 }),
+    control("driver-recoil", 216, 36, { visible: false }),
+    control("driver-recoil-p1", 0, 72, { width: 110 }),
+    control("driver-recoil-p2", 116, 72, { width: 110 }),
+    control("aspect-16x9", 0, 108),
+    control("aspect-4x3", 76, 108),
+    control("width-outer", 0, 144, { width: 320, kind: "stepper" }),
+    control("mode-off", 0, 180, { width: 48 }),
+    control("mode-1p", 54, 180, { width: 90 }),
+    control("mode-2p", 150, 180, { width: 120 }),
+  ];
+  assert.deepEqual(ids(controls), [
+    "driver-start",
+    "driver-stop",
+    "driver-calibrate",
+    "driver-autostart",
+    "driver-recoil-p1",
+    "driver-recoil-p2",
+    "aspect-16x9",
+    "aspect-4x3",
+    "width-outer",
+    "mode-off",
+    "mode-1p",
+    "mode-2p",
+  ]);
+  assert.equal(moveCursor(controls, "driver-autostart", 1, 0).id, "driver-autostart");
+  assert.equal(moveCursor(controls, "driver-autostart", 0, 1).id, "driver-recoil-p1");
+  assert.equal(moveCursor(controls, "driver-recoil-p1", 1, 0).id, "driver-recoil-p2");
+  assert.equal(moveCursor(controls, "driver-recoil-p2", 1, 0).id, "driver-recoil-p2");
+  assert.equal(moveCursor(controls, "driver-recoil-p2", -1, 0).id, "driver-recoil-p1");
+  assert.equal(moveCursor(controls, "driver-recoil-p1", 0, -1).id, "driver-autostart");
+  assert.equal(moveCursor(controls, "driver-autostart", 0, -1).id, "driver-stop");
+  assert.equal(moveCursor(controls, "driver-recoil-p2", 0, 1).id, "aspect-4x3");
+  assert.equal(moveCursor(controls, "aspect-16x9", 0, -1).id, "driver-recoil-p1");
+  assert.equal(moveCursor(controls, "width-outer", 0, 1).id, "mode-2p");
+  assert.equal(moveCursor(controls, "mode-2p", -1, 0).id, "mode-1p");
+  assert.equal(moveCursor(controls, "mode-1p", -1, 0).id, "mode-off");
+  assert.equal(moveCursor(controls, "mode-off", -1, 0).id, "mode-off");
+  assert.equal(moveCursor(controls, "mode-off", 1, 0).id, "mode-1p");
+  assert.equal(moveCursor(controls, "mode-1p", 1, 0).id, "mode-2p");
+  assert.equal(moveCursor(controls, "mode-off", 0, -1).id, "width-outer");
+  assert.equal(moveCursor(controls, "mode-2p", 0, 1).id, "mode-2p");
+  assert.equal(activationDecision(controls, "driver-recoil-p1", true, false).activate, true);
+  assert.equal(activationDecision(controls, "driver-recoil-p2", true, false).activate, true);
+  assert.equal(activationDecision(controls, "driver-recoil", true, false).activate, false);
+  assert.equal(activationDecision(controls, "mode-1p", true, true).activate, false);
+  assert.equal(moveCursor(controls, "width-outer", -1, 0).adjust, "decrease");
+  assert.equal(moveCursor(controls, "width-outer", 1, 0).adjust, "increase");
+});
+
+test("a single Recoil toggle stays on the driver row when P2 recoil is absent", () => {
+  order = 0;
+  const controls = [
+    control("driver-autostart", 0, 0, { width: 210 }),
+    control("driver-recoil", 216, 0, { width: 80 }),
+    control("aspect-16x9", 0, 36),
+    control("aspect-4x3", 76, 36),
+  ];
+  assert.equal(moveCursor(controls, "driver-autostart", 1, 0).id, "driver-recoil");
+  assert.equal(moveCursor(controls, "driver-recoil", -1, 0).id, "driver-autostart");
+  assert.equal(moveCursor(controls, "driver-recoil", 1, 0).id, "driver-recoil");
+  assert.equal(moveCursor(controls, "driver-recoil", 0, 1).id, "aspect-4x3");
+  assert.equal(moveCursor(controls, "aspect-16x9", 0, -1).id, "driver-autostart");
+  assert.equal(activationDecision(controls, "driver-recoil", true, false).activate, true);
 });
 
 test("a missing focus id highlights the first control without activating", () => {

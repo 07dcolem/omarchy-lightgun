@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.lightgun") fail("unexpected plugin id");
 if (manifest.name !== "Lightgun") fail("unexpected plugin name");
-if (manifest.version !== "0.3.2") fail("unexpected version");
+if (manifest.version !== "0.4.0") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -113,13 +113,18 @@ const panel = fs.readFileSync(path.join(root, "AimBorderPanel.qml"), "utf8");
 if (!panel.includes('moduleName: "io.github.07dcolem.lightgun"')) fail("panel moduleName must match the plugin id");
 if (!panel.includes('ipcTarget: "io.github.07dcolem.lightgun"')) fail("panel ipcTarget must match the plugin id");
 if (!panel.includes("manageIpc: false")) fail("panel must set manageIpc: false");
-if (!panel.includes('text: "Relative mouse mode"')) fail("panel must title the relative mouse section");
+if (!panel.includes('text: "Input mode (Wine / Proton)"')) fail("panel must title the input mode section");
 if (!panel.includes('text: "lightgun-relmouse is not installed"')) fail("panel must name a missing relative-mouse tool");
 if (!panel.includes('text: "aimborder is not installed"')) fail("panel must name a missing aimborder tool");
 if (!panel.includes("retryRelMouse")) fail("relative mouse retry must call retryRelMouse");
-if (!panel.includes("toggleRelMouse")) fail("relative mouse toggle must call toggleRelMouse");
-if (!panel.includes("For Wine/Proton raw-input games; leave off for RetroArch/MAME")) {
-  fail("panel must keep the relative-mouse hint");
+if (!panel.includes("startRelmouseMode")) fail("1P mouse must call startRelmouseMode");
+if (!panel.includes("startGamepad2pMode")) fail("2P gamepads must call startGamepad2pMode");
+if (!panel.includes("stopRelMode")) fail("Off must call stopRelMode");
+if (!panel.includes('label: "Off"') || !panel.includes('label: "1P Mouse"') || !panel.includes('label: "2P Gamepads"')) {
+  fail("panel must offer Off, 1P Mouse, and 2P Gamepads");
+}
+if (!panel.includes("Off — native emulators like RetroArch and MAME don't need this")) {
+  fail("panel must keep the stopped input-mode note");
 }
 if (!panel.includes('text: "AimBorder"')) fail("panel must keep the AimBorder section");
 if (!panel.includes('textFormat: Text.PlainText')) fail("panel must force plain text");
@@ -174,7 +179,7 @@ if (!panel.includes("event.isAutoRepeat")) fail("holding Enter or Space must not
 if (!panel.includes("KeyboardPanel {")) fail("panel must host a KeyboardPanel");
 if (!panel.includes("open: panel.opened")) fail("KeyboardPanel open must bind panel.opened");
 if (!panel.includes("anchorItem: panel.anchorItem")) fail("KeyboardPanel must anchor to panel.anchorItem");
-for (const label of ["Driver", 'label: "Start"', 'label: "Stop"', 'label: "Calibrate"', "Auto-start driver with games", 'label: "Recoil"', "revealControl"]) {
+for (const label of ["Driver", 'label: "Start"', 'label: "Stop"', 'label: "Calibrate"', "Auto-start driver with games", 'label: "Recoil"', 'label: "P1 Recoil"', 'label: "P2 Recoil"', "revealControl"]) {
   if (!panel.includes(label)) fail("panel missing " + label);
 }
 if (!panel.includes("readonly property real bottomGap: Style.space(8)")) fail("panel must pad the bottom of the scroll body");
@@ -200,8 +205,15 @@ const recoilButton = panel.indexOf('label: "Recoil"');
 if (recoilButton < 0 || !panel.slice(recoilButton, recoilButton + 400).includes("driverRecoilSupported")) {
   fail("Recoil toggle must be shown only when driverRecoilSupported");
 }
-if (!panel.slice(recoilButton, recoilButton + 400).includes("panel.hostWidget.driverRecoil")) {
+if (!panel.slice(recoilButton, recoilButton + 500).includes("panel.hostWidget.driverRecoil")) {
   fail("Recoil toggle must bind driverRecoil");
+}
+if (!panel.includes("setDriverRecoilP2") || !panel.includes("driverRecoilP2")) {
+  fail("P2 Recoil must call setDriverRecoilP2");
+}
+const recoilP2Button = panel.indexOf('label: "P2 Recoil"');
+if (recoilP2Button < 0 || !panel.slice(recoilP2Button, recoilP2Button + 400).includes("driverRecoilP2Supported")) {
+  fail("P1 and P2 recoil must be shown when driverRecoilP2Supported");
 }
 const widget = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8");
 for (const name of qmlIds(widget)) {
@@ -219,9 +231,17 @@ if (!widget.includes('op: "start"') || !widget.includes('op: "stop"') || !widget
 if (!widget.includes("function setDriverRecoil") || !widget.includes('["driver", "recoil", enabled ? "on" : "off"]')) {
   fail("widget must set recoil through a fixed argv tail");
 }
-if (!widget.includes("driverRecoilArgv") || !widget.includes("driverRecoilSupported")) {
+if (!widget.includes("function setDriverRecoilP2") || !widget.includes('["driver", "recoil-p2", enabled ? "on" : "off"]')) {
+  fail("widget must set P2 recoil through a fixed argv tail");
+}
+if (!widget.includes("driverRecoilArgv") || !widget.includes("driverRecoilP2Argv") || !widget.includes("driverRecoilSupported")) {
   fail("widget must track recoil support and call driverRecoilArgv");
 }
+if (!widget.includes("driverRecoilP2Supported")) fail("widget must track P2 recoil support");
+if (!widget.includes('enqueueRel("mode-relmouse")') || !widget.includes('enqueueRel("mode-gamepad2p")') || !widget.includes('enqueueRel("stop")')) {
+  fail("widget must start 1P, start 2P, and stop through fixed actions");
+}
+if (!widget.includes("function toggleRelMouse")) fail("widget must keep toggleRelMouse");
 if (!widget.includes("dismissHeldDriverError")) fail("widget must dismiss a held driver error");
 if (!panel.includes("dismissHeldDriverError")) fail("opening the panel must dismiss a held driver error");
 const applyStart = widget.indexOf("function applyStatus");
@@ -284,7 +304,11 @@ for (const phrase of [
   "io.github.07dcolem.lightgun",
   "io.github.07dcolem.aimborder",
   "0.3.0",
-  "Version 0.3.2",
+  "Version 0.4.0",
+  "P1 Recoil",
+  "P2 Recoil",
+  "1P Mouse",
+  "2P Gamepads",
   "Opening the panel from the keyboard highlights the first control.",
   "omarchy plugin add",
   "omarchy plugin validate",

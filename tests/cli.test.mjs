@@ -12,6 +12,7 @@ const {
   plainSnippet,
   driverView,
   driverRecoilArgv,
+  driverRecoilP2Argv,
   settleStatusError,
   dismissHeldDriverError,
   shouldPublishMarker,
@@ -64,6 +65,8 @@ test("parseStatusJson accepts the status contract", () => {
     driver_message: "",
     driver_recoil_supported: false,
     driver_recoil: false,
+    driver_recoil_p2_supported: false,
+    driver_recoil_p2: false,
   });
 });
 
@@ -179,6 +182,8 @@ test("parseStatusJson keeps an older status report without driver controls", () 
   assert.equal(view.message, "");
   assert.equal(view.recoilSupported, false);
   assert.equal(view.recoil, false);
+  assert.equal(view.recoilP2Supported, false);
+  assert.equal(view.recoilP2, false);
 });
 
 test("parseStatusJson accepts a driver object and strips its message", () => {
@@ -299,6 +304,81 @@ test("driver.recoil is true, false, null, or omitted without breaking status", (
   status = parseStatusJson(JSON.stringify(raw)).status;
   assert.equal(status.driver_recoil_supported, false);
   assert.equal(status.driver_recoil, false);
+  assert.equal(status.driver_recoil_p2_supported, false);
+  assert.equal(status.driver_recoil_p2, false);
+});
+
+test("driver.recoil_p2 is true, false, null, or omitted without breaking P1 recoil", () => {
+  const raw = JSON.parse(SAMPLE);
+  raw.driver = { state: "running", autostart: false, message: "", recoil: true, recoil_p2: false };
+  let status = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(status.driver_recoil_supported, true);
+  assert.equal(status.driver_recoil, true);
+  assert.equal(status.driver_recoil_p2_supported, true);
+  assert.equal(status.driver_recoil_p2, false);
+  let view = driverView(status);
+  assert.equal(view.recoilSupported, true);
+  assert.equal(view.recoil, true);
+  assert.equal(view.recoilP2Supported, true);
+  assert.equal(view.recoilP2, false);
+  assert.equal(view.line, "Driver running.");
+
+  raw.driver.recoil_p2 = true;
+  raw.driver.recoil = false;
+  status = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(status.driver_recoil_p2_supported, true);
+  assert.equal(status.driver_recoil_p2, true);
+  assert.equal(status.driver_recoil, false);
+  view = driverView(status);
+  assert.equal(view.recoilP2Supported, true);
+  assert.equal(view.recoilP2, true);
+  assert.equal(view.recoilSupported, true);
+  assert.equal(view.recoil, false);
+
+  raw.driver.recoil_p2 = null;
+  status = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(status.driver_recoil_supported, true);
+  assert.equal(status.driver_recoil_p2_supported, false);
+  assert.equal(status.driver_recoil_p2, false);
+  view = driverView(status);
+  assert.equal(view.supported, true);
+  assert.equal(view.recoilP2Supported, false);
+  assert.equal(view.recoilP2, false);
+
+  delete raw.driver.recoil_p2;
+  status = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(status.driver_recoil_p2_supported, false);
+  assert.equal(status.driver_recoil_p2, false);
+
+  raw.driver.recoil_p2 = "false";
+  status = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(status.driver_recoil_p2_supported, false);
+  assert.equal(status.driver_recoil_p2, false);
+});
+
+test("driver recoil-p2 on, off, and toggle stay on a fixed argv list", () => {
+  assert.deepEqual(driverRecoilP2Argv(["driver", "recoil-p2", "on"]), TIMEOUT.concat(["driver", "recoil-p2", "on"]));
+  assert.deepEqual(driverRecoilP2Argv(["driver", "recoil-p2", "off"]), TIMEOUT.concat(["driver", "recoil-p2", "off"]));
+  assert.deepEqual(driverRecoilP2Argv(["driver", "recoil-p2", "toggle"]), TIMEOUT.concat(["driver", "recoil-p2", "toggle"]));
+  assert.deepEqual(
+    buildArgv("driver", { op: "recoil-p2", state: "on", path: "/tmp/driver" }),
+    TIMEOUT.concat(["driver", "recoil-p2", "on"]),
+  );
+  assert.equal(buildArgv("driver", { op: "recoil-p2", state: "yes" }), null);
+  assert.equal(buildArgv("driver", { op: "recoil-p2" }), null);
+  for (const bad of [
+    null,
+    "driver recoil-p2 on",
+    ["driver", "recoil-p2", "on", "--path"],
+    ["driver", "recoil-p2", "yes"],
+    ["driver", "recoil", "on"],
+    ["driver", "recoil-p2", true],
+    ["recoil-p2", "on"],
+  ]) {
+    assert.equal(driverRecoilP2Argv(bad), null);
+  }
+  const argv = driverRecoilP2Argv(["driver", "recoil-p2", "off"]);
+  assert.equal(JSON.stringify(argv).includes(" "), false);
 });
 
 test("driver recoil on and off stay on a fixed argv list", () => {

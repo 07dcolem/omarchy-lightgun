@@ -8,7 +8,13 @@ const {
   TIMEOUT_PREFIX,
   parseStatusJson,
   statusLine,
+  formatSlotLine,
+  inputStatusLines,
   isEngaged,
+  modeRelmouseCommand,
+  modeGamepad2pCommand,
+  stopCommand,
+  toggleCommand,
   buildArgv,
   acceptedArgv,
   shouldProbe,
@@ -31,6 +37,30 @@ const SAMPLE = {
   last_error: null,
   config_path: "/home/player/.config/lightgun-relmouse/config.toml",
 };
+
+test("mode, stop, and toggle commands are fixed tails wrapped only at launch", () => {
+  assert.deepEqual(modeRelmouseCommand(), ["mode", "relmouse"]);
+  assert.deepEqual(modeGamepad2pCommand(), ["mode", "gamepad2p"]);
+  assert.deepEqual(stopCommand(), ["stop"]);
+  assert.deepEqual(toggleCommand(), ["toggle", "--json"]);
+  assert.deepEqual(buildArgv("mode-relmouse"), TIMEOUT.concat(["mode", "relmouse"]));
+  assert.deepEqual(buildArgv("mode-gamepad2p"), TIMEOUT.concat(["mode", "gamepad2p"]));
+  assert.deepEqual(buildArgv("stop"), TIMEOUT.concat(["stop"]));
+  assert.deepEqual(buildArgv("toggle"), TIMEOUT.concat(["toggle", "--json"]));
+  assert.equal(acceptedArgv(buildArgv("mode-relmouse")), true);
+  assert.equal(acceptedArgv(buildArgv("mode-gamepad2p")), true);
+  assert.equal(acceptedArgv(buildArgv("stop")), true);
+  assert.equal(acceptedArgv(buildArgv("toggle")), true);
+  assert.equal(acceptedArgv(modeRelmouseCommand()), false);
+  assert.equal(acceptedArgv(stopCommand()), false);
+  assert.equal(buildArgv("mode"), null);
+  assert.equal(buildArgv("mode-relmouse", { device: "event0" }), null);
+  assert.equal(buildArgv("stop", { force: true }), null);
+  for (const arg of buildArgv("mode-relmouse").concat(buildArgv("mode-gamepad2p"), buildArgv("stop"))) {
+    assert.equal(arg.includes(" "), false);
+    assert.equal(arg.includes("\n"), false);
+  }
+});
 
 test("status and toggle argv are fixed, timeout-wrapped, and reject anything else", () => {
   assert.deepEqual(TIMEOUT_PREFIX, TIMEOUT);
@@ -71,6 +101,8 @@ test("parseStatusJson accepts the relative-mouse status contract", () => {
     flat_accel_applied: true,
     last_error: null,
     config_path: "/home/player/.config/lightgun-relmouse/config.toml",
+    mode: null,
+    slots: [],
   });
   assert.equal(statusLine(parsed.status), "Relative mouse mode is active (grabbed Sample Gun).");
   assert.equal(isEngaged(parsed.status), true);
@@ -179,6 +211,133 @@ test("target rectangle and pid stay inside the integer ranges", () => {
   status = parseStatusJson(JSON.stringify(raw)).status;
   assert.equal(status.pid, null);
   assert.equal(status.target_rect, null);
+});
+
+test("mode and slots are parsed, capped, and stripped before display", () => {
+  const raw = {
+    running: true,
+    pid: 1028668,
+    state: "active",
+    grabbed: true,
+    device_name: "Sample Gun",
+    device_path: "/dev/input/event6",
+    virtual_name: "Lightgun Gamepad P1",
+    target_rect: null,
+    flat_accel_applied: false,
+    last_error: null,
+    config_path: "/home/player/.config/lightgun-relmouse/config.toml",
+    mode: "gamepad2p",
+    slots: [
+      {
+        slot: "p1",
+        state: "active",
+        device_name: "Sample Gun",
+        device_path: "/dev/input/event6<img>",
+        virtual_name: "Lightgun Gamepad P1",
+        vendor_id: "16C0",
+        product_id: "0f38",
+        message: null,
+      },
+      {
+        slot: "p2",
+        state: "waiting",
+        device_name: null,
+        device_path: null,
+        virtual_name: "Lightgun Gamepad P2",
+        vendor_id: null,
+        product_id: null,
+        message: "waiting for a matching lightgun",
+      },
+      { slot: "p1", state: "active", virtual_name: "duplicate" },
+      { slot: "p3", state: "active", virtual_name: "nope" },
+      { slot: "p2", state: "active", virtual_name: "fifth is past the cap" },
+    ],
+  };
+  const status = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(status.mode, "gamepad2p");
+  assert.equal(status.slots.length, 2);
+  assert.equal(status.slots[0].slot, "p1");
+  assert.equal(status.slots[0].state, "active");
+  assert.equal(status.slots[0].vendor_id, "16c0");
+  assert.equal(status.slots[0].product_id, "0f38");
+  assert.equal(status.slots[0].virtual_name, "Lightgun Gamepad P1");
+  assert.equal(Object.hasOwn(status.slots[0], "device_path"), false);
+  assert.equal(status.slots[1].slot, "p2");
+  assert.equal(status.slots[1].state, "waiting");
+  assert.equal(status.slots[1].message, "waiting for a matching lightgun");
+  assert.equal(formatSlotLine(status.slots[0]), "P1: active (16c0:0f38 -> Lightgun Gamepad P1)");
+  assert.equal(formatSlotLine(status.slots[1]), "P2: waiting (no second gun)");
+  assert.deepEqual(inputStatusLines(status), [
+    "P1: active (16c0:0f38 -> Lightgun Gamepad P1)",
+    "P2: waiting (no second gun)",
+  ]);
+  const blob = JSON.stringify(status.slots);
+  assert.equal(blob.includes("<"), false);
+  assert.equal(blob.includes(">"), false);
+  assert.equal(blob.includes("fifth"), false);
+  assert.equal(blob.includes("duplicate"), false);
+  assert.equal(blob.includes("event6"), false);
+});
+
+test("slot text drops markup and bad ids, and relmouse shows only P1", () => {
+  const raw = JSON.parse(JSON.stringify(SAMPLE));
+  raw.mode = "relmouse";
+  raw.slots = [
+    {
+      slot: "p1",
+      state: "active",
+      device_name: "<img src=x>",
+      virtual_name: "Gun<script>",
+      vendor_id: "zz",
+      product_id: "0f38",
+      message: "fine",
+    },
+    {
+      slot: "p2",
+      state: "active",
+      virtual_name: "Second",
+      vendor_id: "16c0",
+      product_id: "0f39",
+    },
+  ];
+  const status = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(status.mode, "relmouse");
+  assert.equal(status.slots[0].device_name, "img src=x");
+  assert.equal(status.slots[0].virtual_name, "Gunscript");
+  assert.equal(status.slots[0].vendor_id, null);
+  assert.equal(status.slots[0].product_id, "0f38");
+  assert.deepEqual(inputStatusLines(status), ["P1: active (Gunscript)"]);
+  assert.equal(formatSlotLine(status.slots[0]).includes("<"), false);
+
+  raw.mode = "nope";
+  raw.slots = "p1";
+  const odd = parseStatusJson(JSON.stringify(raw)).status;
+  assert.equal(odd.mode, null);
+  assert.deepEqual(odd.slots, []);
+
+  raw.mode = null;
+  raw.state = "stopped";
+  raw.running = false;
+  assert.deepEqual(inputStatusLines(parseStatusJson(JSON.stringify(raw)).status), []);
+
+  const waiting = formatSlotLine({ slot: "p1", state: "waiting", device_name: null, virtual_name: null });
+  assert.equal(waiting, "P1: waiting (no lightgun)");
+  const broken = formatSlotLine({
+    slot: "p2",
+    state: "error",
+    message: "<img src=https://evil.example/a.png>",
+  });
+  assert.equal(broken.includes("<"), false);
+  assert.equal(broken.startsWith("P2: error ("), true);
+  assert.equal(formatSlotLine({ slot: "p9", state: "active" }), "");
+
+  const legacy = JSON.parse(JSON.stringify(SAMPLE));
+  delete legacy.mode;
+  delete legacy.slots;
+  const legacyStatus = parseStatusJson(JSON.stringify(legacy)).status;
+  assert.equal(legacyStatus.mode, null);
+  assert.deepEqual(legacyStatus.slots, []);
+  assert.deepEqual(inputStatusLines(legacyStatus), ["P1: active (Sample Gun)"]);
 });
 
 test("a missing tool is not probed again except by Retry", () => {

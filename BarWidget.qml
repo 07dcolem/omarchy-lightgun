@@ -39,6 +39,8 @@ BarWidget {
     property bool driverAutostart: false
     property bool driverRecoilSupported: false
     property bool driverRecoil: false
+    property bool driverRecoilP2Supported: false
+    property bool driverRecoilP2: false
 
     // lightgun-relmouse is optional and independent of aimborder.
     // relMissing stops further probes until Retry. There is no timer.
@@ -48,6 +50,9 @@ BarWidget {
     property string relState: ""
     property bool relGrabbed: false
     property string relDeviceName: ""
+    property string relMode: ""
+    property string relGunLine1: ""
+    property string relGunLine2: ""
     property string relLine: "Waiting for lightgun-relmouse status."
     property string relError: ""
     readonly property bool relEngaged: relRunning === true || relState === "active" || relState === "starting" || relState === "waiting"
@@ -101,7 +106,7 @@ BarWidget {
     readonly property string crosshairGlyph: "\u{F01A4}"
     readonly property string buttonLabel: crosshairGlyph
 
-    readonly property bool showAttention: missingBinary || borderVisible || relState === "active"
+    readonly property bool showAttention: missingBinary || borderVisible || relMode === "relmouse" || relMode === "gamepad2p" || relState === "active"
 
     readonly property string tooltipMessage: {
         if (missingBinary && relMissing)
@@ -111,19 +116,21 @@ BarWidget {
         if (!statusReady && !relReady)
             return "Lightgun. Left-click opens settings."
         var borderBit = !statusReady ? "AimBorder status pending." : borderVisible ? ("Border on (" + aspectLabel + ").") : "Border off."
-        var relBit = "Relative mouse status pending."
+        var relBit = "Input mode status pending."
         if (relMissing)
-            relBit = "Relative mouse tool is not on PATH."
-        else if (relState === "active")
-            relBit = "Relative mouse on."
+            relBit = "Input mode tool is not on PATH."
+        else if (relMode === "gamepad2p")
+            relBit = "2P gamepads on."
+        else if (relMode === "relmouse" || relState === "active")
+            relBit = "1P mouse on."
         else if (relState === "waiting")
-            relBit = "Relative mouse waiting for a device."
+            relBit = "Input mode waiting for a device."
         else if (relState === "starting")
-            relBit = "Relative mouse starting."
+            relBit = "Input mode starting."
         else if (relState === "error")
-            relBit = "Relative mouse error."
+            relBit = "Input mode error."
         else if (relReady)
-            relBit = "Relative mouse off."
+            relBit = "Input mode off."
         return borderBit + " " + relBit + " Left-click settings, right-click toggles the border, middle-click cycles the border."
     }
 
@@ -251,6 +258,10 @@ BarWidget {
         runCommand(AimCli.driverRecoilArgv(["driver", "recoil", enabled ? "on" : "off"]))
     }
 
+    function setDriverRecoilP2(enabled) {
+        runCommand(AimCli.driverRecoilP2Argv(["driver", "recoil-p2", enabled ? "on" : "off"]))
+    }
+
     function requestRelStatus(reason) {
         if (unloaded)
             return
@@ -269,16 +280,32 @@ BarWidget {
         pumpRel()
     }
 
-    function toggleRelMouse() {
+    function enqueueRel(action) {
         if (unloaded || relMissing)
             return
-        var argv = RelCli.buildArgv("toggle")
+        var argv = RelCli.buildArgv(action)
         if (!RelCli.acceptedArgv(argv))
             return
         var next = relQueue.slice()
         next.push(argv)
         relQueue = next
         pumpRel()
+    }
+
+    function toggleRelMouse() {
+        enqueueRel("toggle")
+    }
+
+    function startRelmouseMode() {
+        enqueueRel("mode-relmouse")
+    }
+
+    function startGamepad2pMode() {
+        enqueueRel("mode-gamepad2p")
+    }
+
+    function stopRelMode() {
+        enqueueRel("stop")
     }
 
     function pumpRel() {
@@ -386,6 +413,9 @@ BarWidget {
         relState = ""
         relGrabbed = false
         relDeviceName = ""
+        relMode = ""
+        relGunLine1 = ""
+        relGunLine2 = ""
         relLine = "lightgun-relmouse is not installed"
         relError = ""
         relQueue = []
@@ -399,6 +429,13 @@ BarWidget {
         relState = typeof status.state === "string" ? status.state : ""
         relGrabbed = status.grabbed === true
         relDeviceName = typeof status.device_name === "string" ? status.device_name : ""
+        var mode = status.mode === "relmouse" || status.mode === "gamepad2p" ? status.mode : ""
+        if (mode === "" && RelCli.isEngaged(status))
+            mode = "relmouse"
+        relMode = mode
+        var lines = RelCli.inputStatusLines(status)
+        relGunLine1 = lines.length > 0 && typeof lines[0] === "string" ? lines[0] : ""
+        relGunLine2 = lines.length > 1 && typeof lines[1] === "string" ? lines[1] : ""
         relLine = RelCli.statusLine(status)
     }
 
@@ -606,6 +643,8 @@ BarWidget {
         driverAutostart = driver.autostart === true
         driverRecoilSupported = driver.recoilSupported === true
         driverRecoil = driver.recoil === true
+        driverRecoilP2Supported = driver.recoilP2Supported === true
+        driverRecoilP2 = driver.recoilP2 === true
         scheduleMarker()
     }
 
