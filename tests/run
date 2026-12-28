@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.lightgun") fail("unexpected plugin id");
 if (manifest.name !== "Lightgun") fail("unexpected plugin name");
-if (manifest.version !== "0.4.0") fail("unexpected version");
+if (manifest.version !== "0.4.1") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -309,7 +309,7 @@ const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
 if (!readme.includes("not affiliated")) fail("readme must include the non-affiliation note");
 for (const phrase of [
   "io.github.07dcolem.lightgun",
-  "Version 0.4.0",
+  "Version 0.4.1",
   "P1 Recoil",
   "P2 Recoil",
   "1P Mouse",

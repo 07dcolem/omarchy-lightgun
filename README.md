@@ -16,7 +16,7 @@ The camera needs a bright lightgun border for any fullscreen game. A border draw
 
 The tested setup is described in the example setup near the end of this page.
 
-Plugin id: `io.github.07dcolem.lightgun`. Version 0.4.0.
+Plugin id: `io.github.07dcolem.lightgun`. Version 0.4.1.
 
 **Manual setup, before the panel is useful.** `omarchy plugin add` installs only this widget. It does not install AimBorder, lightgun-relmouse, Mono, the Linux driver from Sinden, a udev rule, or any game mod. Normal play needs those pieces installed by hand. The panel still loads if they are missing and says so, with a Retry button for each one.
 
@@ -392,7 +392,7 @@ omarchy plugin validate /home/you/src/omarchy-lightgun
 
 `omarchy plugin validate` checks the manifest and the entry point. `./tests/run` checks the manifest, refuses symlinks, refuses unexpected executables, runs the CLI unit tests, and runs `omarchy plugin validate` when `omarchy` is installed. The tests do not start the driver, the daemon, or a game.
 
-Version 0.4.0 is the widget version in `manifest.json`.
+Version 0.4.1 is the widget version in `manifest.json`.
 
 ## Example setup: THE HOUSE OF THE DEAD 2: Remake
 
