@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Lightgun logo"><title>Lightgun</title>
+<rect x="2" y="2" width="252" height="252" rx="58" fill="#11141b" stroke="#2a303c" stroke-width="4"/>
+<circle cx="128" cy="128" r="58" fill="none" stroke="#60a5fa" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><path d="M128 46V88 M128 168V210 M46 128H88 M168 128H210" fill="none" stroke="#60a5fa" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><circle cx="128" cy="128" r="13" fill="#60a5fa"/>
+</svg>

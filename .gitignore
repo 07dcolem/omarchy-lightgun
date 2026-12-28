@@ -1,0 +1,12 @@
+# Editor
+*~
+*.swp
+*.swo
+.idea/
+.vscode/
+*.code-workspace
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
