@@ -56,6 +56,13 @@ const required = [
   "PanelNav.js",
   "README.md",
   "LICENSE",
+  "preview.png",
+  "assets/banner.png",
+  "assets/screenshot.png",
+  "assets/keyboard-navigation.png",
+  "assets/logo.svg",
+  "assets/logo-256.png",
+  "assets/logo-512.png",
   "tests/cli.test.mjs",
   "tests/marker.test.mjs",
   "tests/relmouse.test.mjs",
@@ -302,18 +309,22 @@ const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
 if (!readme.includes("not affiliated")) fail("readme must include the non-affiliation note");
 for (const phrase of [
   "io.github.07dcolem.lightgun",
-  "io.github.07dcolem.aimborder",
-  "0.3.0",
   "Version 0.4.0",
   "P1 Recoil",
   "P2 Recoil",
   "1P Mouse",
   "2P Gamepads",
+  "OffscreenReload=1",
+  "OffscreenReloadP2=1",
   "Opening the panel from the keyboard highlights the first control.",
   "omarchy plugin add",
+  "omarchy plugin update io.github.07dcolem.lightgun",
   "omarchy plugin validate",
   "./tests/run",
   "omarchy plugin remove",
+  "https://github.com/07dcolem/omarchy-lightgun/issues",
+  "combines two captures of the scrolling 0.4.0 panel from a test VM with sample data",
+  "changes the border through off, 16:9, 4:3, off",
   "lightgun-relmouse",
   "lightgun moves the cursor but the crosshair doesn't move in Proton game",
   "Sinden mouse stops when game launches",
@@ -335,6 +346,18 @@ for (const phrase of [
   "Sinden Technology Ltd",
 ]) {
   if (!readme.includes(phrase)) fail("readme missing " + phrase);
+}
+for (const phrase of [
+  "omarchy-aimborder",
+  "io.github.07dcolem.aimborder",
+  "Nominative use only",
+  "Documentation changes do not bump",
+  "marketplace listing for it should be marked manual-setup",
+  "cycle styles",
+  "license checks",
+  "Any of the first three can be used alone",
+]) {
+  if (readme.includes(phrase)) fail("readme still contains " + phrase);
 }
 NODE
 

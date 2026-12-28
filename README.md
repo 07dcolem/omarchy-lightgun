@@ -8,11 +8,13 @@ Lightgun is an [Omarchy](https://omarchy.org/) bar panel for a lightgun on Linux
 
 <img src="assets/screenshot.png" width="440" alt="Lightgun 0.4.0 panel with sample data: the driver, AimBorder controls, P1 and P2 recoil, and Off, 1P Mouse, and 2P Gamepads">
 
+This image combines two captures of the scrolling 0.4.0 panel from a test VM with sample data.
+
 A Sinden Lightgun reports where it is pointing as an absolute mouse. On Wayland, under Hyprland, that absolute pointer is enough for RetroArch and MAME. It is not enough for many games in Wine, Proton, or GE-Proton. Those games run through XWayland, often from Heroic or Steam, and read raw input. Unity games are a common case, including House of the Dead Remake and THE HOUSE OF THE DEAD 2: Remake. `winex11` feeds Windows raw input from relative motion. An absolute evdev pointer moves the desktop cursor and leaves the in-game crosshair still. The gun's camera also needs a bright border on the panel. A border drawn by a normal window sits under a fullscreen game.
 
-Plugin id: `io.github.07dcolem.lightgun`. Version 0.4.0. This plugin was formerly `omarchy-aimborder` (`io.github.07dcolem.aimborder`). It was renamed in 0.3.0 so one bar icon can control both tools.
+Plugin id: `io.github.07dcolem.lightgun`. Version 0.4.0.
 
-**Manual setup, before the panel is useful.** `omarchy plugin add` installs only this widget. It does not install AimBorder, lightgun-relmouse, Mono, the Linux driver from Sinden, a udev rule, or any game mod. Normal play needs those pieces installed by hand. The panel still loads if they are missing and says so, with a Retry button for each one. Because ordinary use needs software this plugin does not install, a marketplace listing for it should be marked manual-setup.
+**Manual setup, before the panel is useful.** `omarchy plugin add` installs only this widget. It does not install AimBorder, lightgun-relmouse, Mono, the Linux driver from Sinden, a udev rule, or any game mod. Normal play needs those pieces installed by hand. The panel still loads if they are missing and says so, with a Retry button for each one.
 
 Lightgun is not affiliated with, endorsed by, or sponsored by Sinden Technology Ltd, SEGA, or MegaPixel Studio. See [Trademarks](#trademarks).
 
@@ -23,6 +25,7 @@ Lightgun is not affiliated with, endorsed by, or sponsored by Sinden Technology 
 - [How the panel works](#how-the-panel-works)
 - [Requirements](#requirements)
 - [Install](#install)
+- [Update](#update)
 - [Quick start](#quick-start)
 - [Panel controls](#panel-controls)
 - [Keyboard](#keyboard)
@@ -37,22 +40,23 @@ Lightgun is not affiliated with, endorsed by, or sponsored by Sinden Technology 
 - [Development](#development)
 - [Related projects](#related-projects)
 - [Trademarks](#trademarks)
+- [Support](#support)
 - [License](#license)
 
 ## Features
 
 - One bar icon for the border, the Linux driver from Sinden, and input mode. Left-click opens the panel. Right-click toggles the border. Middle-click cycles the border through off, 16:9, and 4:3.
-- AimBorder controls: show or hide, cycle styles, 16:9 or 4:3, presets, profiles (`default` restores the base config), auto-show, the outer border, and primary and outer widths. Reload config reads AimBorder's file again.
+- AimBorder controls: show or hide, Cycle (changes the border through off, 16:9, 4:3, off), 16:9 or 4:3, presets, profiles (`default` restores the base config), auto-show, the outer border, and primary and outer widths. Reload config reads AimBorder's file again.
 - Driver controls, when that AimBorder build reports them: Start, Stop, Calibrate, and auto-start with games. **P1 Recoil** and **P2 Recoil** appear side by side when the build reports player 2 recoil. A build that reports only player 1 keeps a single Recoil toggle.
 - Input mode for Wine and Proton: **Off**, **1P Mouse**, and **2P Gamepads**. Off stops lightgun-relmouse. 1P Mouse is one relative virtual mouse. 2P Gamepads is two virtual uinput gamepads, one per gun. A running mode shows one plain-text status line per gun.
-- An accent stripe on the bar icon while the border is on, while 1P mouse or 2P gamepads is on, or while `aimborder` cannot be run. The icon stays plain while the border is hidden and input mode is off.
+- An accent stripe on the bar icon while the border is on, while 1P mouse or 2P gamepads is on, or while `aimborder` cannot be run. The icon stays plain while the border is hidden and input mode is off, except when `aimborder` cannot be run.
 - While the border is up, the widget tells AimBorder where the icon is, so the overlay can cut a hole there when the pointer is near it. That hint exists only while this widget is loaded.
 - Keyboard navigation: arrows, h j k l, Enter, Space, Escape, and Tab. Opening the panel from the keyboard highlights the first control.
 - Neither companion is required. The widget loads with neither, with either, or with both. It does not poll on a timer, does not write Hyprland or Wine config, and does not install a hotkey.
 
 ## How the four projects fit together
 
-Four separate projects. Any of the first three can be used alone. The game mod is only for one title.
+Four separate projects. AimBorder and lightgun-relmouse each run on their own. This panel is the bar remote that controls those two. The game mod is only for one title.
 
 | Project | What it does | Needs this panel? |
 | --- | --- | --- |
@@ -119,6 +123,14 @@ omarchy plugin enable io.github.07dcolem.lightgun --section right
 Install the two companion programs yourself, from their repositories, and put the binaries on the PATH that `omarchy-shell` sees. `~/.local/bin` is the usual place. If that directory is not on the shell's PATH, the panel reports the program as not installed even when the file exists. Then open the panel, or press Retry, so it looks again.
 
 This plugin does not write `~/.config/hypr/bindings.lua` and does not install a shortcut. If you want a key for the border, add a bind yourself that runs `aimborder cycle`. AimBorder's repository documents that. The panel is the click and keyboard surface.
+
+## Update
+
+```bash
+omarchy plugin update io.github.07dcolem.lightgun
+```
+
+That updates this plugin's installed git checkout. Omarchy reloads plugins when the checkout changes. It does not install or update AimBorder, lightgun-relmouse, Mono, the Linux driver from Sinden, or a game mod. Those still have to be installed by hand.
 
 ## Quick start
 
@@ -239,7 +251,7 @@ The game is the Windows build, run with GE-Proton11-5 through XWayland, from Her
 1. Install the Linux driver from Sinden yourself. Point AimBorder's `[driver] path` at that folder. In this panel, Start the driver and turn the border on. Pick 16:9 or 4:3 to match the picture. Confirm the camera can see the white frame all the way around. One border is enough for one gun.
 2. Install the game. Install BepInEx 5, the Unity Mono Windows x64 build, into the game directory the way BepInEx describes. This repository does not ship BepInEx.
 3. So the crosshair follows the cursor, install [HOTD2 2P Lightgun](https://github.com/07dcolem/hotd2-remake-2p-lightgun) the way that repository describes, and leave its `Mode` at `Auto` or set `OnePlayerMouse`. With one gun and 1P Mouse, Player 1 reads the cursor. [Disc0-LightgunMad's HOTD2 Remake Lightgun Fix](https://github.com/Disc0-LightgunMad/HOTD2-Remake-Lightgun-Fix) is a different author's plugin that aims from the pointer instead. Use one of those mods, not both, and follow that author's own page. This repository does not copy their files.
-4. So Unity loads BepInEx's `winhttp` proxy, set this for the game: `WINEDLLOVERRIDES=winhttp=n,b` (native, then builtin). On Steam the same setting is a launch option: `WINEDLLOVERRIDES="winhttp=n,b" %command%`. BepInEx documents it in [Running under Proton/Wine](https://docs.bepinex.dev/articles/advanced/proton_wine.html). That override does not change the game's license checks. The panel does not set it.
+4. So Unity loads BepInEx's `winhttp` proxy, set this for the game: `WINEDLLOVERRIDES=winhttp=n,b` (native, then builtin). On Steam the same setting is a launch option: `WINEDLLOVERRIDES="winhttp=n,b" %command%`. BepInEx documents it in [Running under Proton/Wine](https://docs.bepinex.dev/articles/advanced/proton_wine.html). The panel does not set it.
 5. In the Wine prefix, set the X11 driver values `GrabPointer` and `GrabFullscreen` to `N` under `HKCU\Software\Wine\X11 Driver`. Sample prefix `~/Games/Heroic/Prefixes/HouseOfTheDead2`:
 
    ```bash
@@ -258,7 +270,7 @@ The game is the Windows build, run with GE-Proton11-5 through XWayland, from Her
 Same game, two guns. Wine and Proton still have one mouse position, so the second gun is a virtual gamepad, not a second mouse.
 
 1. Do the border, driver, BepInEx, and Wine steps from [One player](#one-player). One AimBorder frame is shared. Both cameras read it. Turn on P1 Recoil and P2 Recoil if you want each solenoid. Those are `EnableRecoil` and `EnableRecoilP2`.
-2. In `LightgunMono.exe.config`, set `OffscreenReload` and `OffscreenReloadP2` the way you want off-screen trigger pulls to behave. An off-screen pull is reported as a right click. lightgun-relmouse maps that right click to the gamepad's east button (B), which this game uses as reload. The panel does not write those keys.
+2. In `LightgunMono.exe.config`, set `OffscreenReload=1` and `OffscreenReloadP2=1`. An off-screen pull is reported as a right click. lightgun-relmouse maps that right click to the gamepad's east button (B), which this game uses as reload. The panel does not write those keys.
 3. In this panel, choose 2P Gamepads. Do not also run 1P Mouse. The lines should settle on two guns, for example `P1: active (16c0:0f38 -> Lightgun Gamepad P1)` and `P2: active (16c0:0f39 -> Lightgun Gamepad P2)`. `waiting` means that slot has not grabbed a gun yet. The virtual pads are named `Lightgun Gamepad P1` and `Lightgun Gamepad P2`. Under Proton those names are often replaced by `Xbox Controller`. The HOTD2 mod still pairs slot 0 and slot 1.
 4. Install [HOTD2 2P Lightgun](https://github.com/07dcolem/hotd2-remake-2p-lightgun) and leave `Mode` at `Auto` or set `TwoPlayerGamepad`. Leave `MenuGuard` and `AutoAssignGamepads` at their defaults unless you have a reason to change them. That mod's README is the authority for menus, the cursor, and the assignment screen. This panel does not read the mod's config.
 5. Launch the game after both gun lines say active. Player 2 never takes the mouse. If a gamepad is present and you still want Player 1 on the cursor only, that is the mod's `OnePlayerMouse` mode, and you would use 1P Mouse here instead of 2P Gamepads.
@@ -382,18 +394,17 @@ omarchy plugin validate /home/you/src/omarchy-lightgun
 
 `omarchy plugin validate` checks the manifest and the entry point. `./tests/run` checks the manifest, refuses symlinks, refuses unexpected executables, runs the CLI unit tests, and runs `omarchy plugin validate` when `omarchy` is installed. The tests do not start the driver, the daemon, or a game.
 
-Version 0.4.0 is the widget version in `manifest.json`. Documentation changes do not bump it.
+Version 0.4.0 is the widget version in `manifest.json`.
 
 ## Related projects
 
 - [AimBorder](https://github.com/07dcolem/aimborder) draws the border, writes the marker files, and controls the Linux driver from Sinden. This widget calls it. It does not embed it.
 - [lightgun-relmouse](https://github.com/07dcolem/lightgun-relmouse) is the input-mode helper. This widget runs `status --json`, `mode relmouse`, `mode gamepad2p`, and `stop`.
 - [HOTD2 2P Lightgun](https://github.com/07dcolem/hotd2-remake-2p-lightgun) is the BepInEx 5 mod for two-player aiming in THE HOUSE OF THE DEAD 2: Remake. It is not part of this repository and does not talk to this panel.
-- [Lightgun](https://github.com/07dcolem/omarchy-lightgun) is this plugin (`io.github.07dcolem.lightgun`), formerly `omarchy-aimborder` (`io.github.07dcolem.aimborder`).
 
 ## Trademarks
 
-Nominative use only. This plugin is for use with the Sinden Lightgun and with the Linux driver you install from Sinden. It is not affiliated with, endorsed by, or sponsored by Sinden Technology Ltd. Sinden and Sinden Lightgun are trademarks of their owner.
+This plugin is for use with the Sinden Lightgun and with the Linux driver you install from Sinden. It is not affiliated with, endorsed by, or sponsored by Sinden Technology Ltd. Sinden and Sinden Lightgun are trademarks of their owner.
 
 THE HOUSE OF THE DEAD 2: Remake and House of the Dead Remake are mentioned so you can find a setup that matches those games. This project is not affiliated with, endorsed by, or sponsored by SEGA or MegaPixel Studio. Those names are trademarks of their owners.
 
@@ -401,7 +412,11 @@ All other trademarks belong to their respective owners. That includes Valve, Pro
 
 Driver downloads and the vendor's own setup notes stay on the vendor's sites: [sindenlightgun.com](https://sindenlightgun.com/), the [driver page](https://sindenlightgun.com/drivers/), and the [Sinden wiki](https://www.sindenwiki.org/wiki/Main_Page). This repository does not bundle Sinden software, firmware, drivers, logos, artwork, or copied documentation, and it does not bundle game files.
 
-Mod authors are credited by link only. [Disc0-LightgunMad](https://github.com/Disc0-LightgunMad/HOTD2-Remake-Lightgun-Fix), [argonlefou](https://github.com/argonlefou/DemulShooter), [BepInEx](https://github.com/BepInEx/BepInEx), and [HOTD2 2P Lightgun](https://github.com/07dcolem/hotd2-remake-2p-lightgun) publish their own work. Nothing in this plugin bypasses DRM or a game's license checks.
+Mod authors are credited by link only. [Disc0-LightgunMad](https://github.com/Disc0-LightgunMad/HOTD2-Remake-Lightgun-Fix), [argonlefou](https://github.com/argonlefou/DemulShooter), [BepInEx](https://github.com/BepInEx/BepInEx), and [HOTD2 2P Lightgun](https://github.com/07dcolem/hotd2-remake-2p-lightgun) publish their own work.
+
+## Support
+
+Report bugs at <https://github.com/07dcolem/omarchy-lightgun/issues>.
 
 ## License
 
