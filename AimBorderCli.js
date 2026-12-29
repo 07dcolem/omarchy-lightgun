@@ -380,6 +380,73 @@ function driverRecoilP2Argv(parts) {
   return buildArgv("driver", { op: "recoil-p2", state: parts[2] });
 }
 
+// Each helper read is counted in UTF-16 code units before it is kept.
+// Exactly STREAM_CAP is kept. One more overflows: both streams are dropped,
+// later reads are ignored, and the caller signals the process. A marker run
+// counts the same way and stores no text. Finish removes one trailing
+// newline from each kept stream. The cap is fixed; a caller cannot raise it.
+var STREAM_CAP = 65536;
+
+function beginStream() {
+  return { active: true, overflow: false, keep: true, out: "", err: "", outLen: 0, errLen: 0 };
+}
+
+function beginMarker() {
+  var run = beginStream();
+  run.keep = false;
+  return run;
+}
+
+function takeStream(run, which, chunk) {
+  if (!run || run.active !== true || run.overflow === true)
+    return false;
+  if ((which !== "out" && which !== "err") || typeof chunk !== "string")
+    return false;
+  var len = which === "out" ? run.outLen : run.errLen;
+  var next = len + chunk.length;
+  if (next > STREAM_CAP) {
+    run.overflow = true;
+    run.out = "";
+    run.err = "";
+    run.outLen = 0;
+    run.errLen = 0;
+    return true;
+  }
+  if (which === "out")
+    run.outLen = next;
+  else
+    run.errLen = next;
+  if (run.keep !== true)
+    return false;
+  if (which === "out")
+    run.out += chunk;
+  else
+    run.err += chunk;
+  return false;
+}
+
+function withoutOneTrailingNewline(text) {
+  if (typeof text !== "string" || text.length < 1)
+    return "";
+  if (text.charAt(text.length - 1) === "\n")
+    return text.slice(0, -1);
+  return text;
+}
+
+function finishStream(run) {
+  if (!run || run.active !== true)
+    return { text: "", errText: "", capped: false };
+  var capped = run.overflow === true;
+  var text = capped ? "" : withoutOneTrailingNewline(run.out);
+  var errText = capped ? "" : withoutOneTrailingNewline(run.err);
+  run.active = false;
+  run.out = "";
+  run.err = "";
+  run.outLen = 0;
+  run.errLen = 0;
+  return { text: text, errText: errText, capped: capped };
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     MAX_STATUS_BYTES: MAX_STATUS_BYTES,
@@ -393,6 +460,11 @@ if (typeof module !== "undefined" && module.exports) {
     driverRecoilP2Argv: driverRecoilP2Argv,
     settleStatusError: settleStatusError,
     dismissHeldDriverError: dismissHeldDriverError,
-    shouldPublishMarker: shouldPublishMarker
+    shouldPublishMarker: shouldPublishMarker,
+    STREAM_CAP: STREAM_CAP,
+    beginStream: beginStream,
+    beginMarker: beginMarker,
+    takeStream: takeStream,
+    finishStream: finishStream
   };
 }

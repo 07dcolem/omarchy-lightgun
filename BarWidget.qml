@@ -11,8 +11,6 @@ import "RelMouseCli.js" as RelCli
 BarWidget {
     id: root
 
-    readonly property int streamCap: 65536
-
     property bool unloaded: false
     property bool missingBinary: false
     property bool statusReady: false
@@ -59,9 +57,7 @@ BarWidget {
     property var relQueue: []
     property bool relWantStatus: false
     property string relKind: ""
-    property string relOutBuf: ""
-    property string relErrBuf: ""
-    property bool relCapped: false
+    property var relRun: null
     property bool relExitHandled: true
     property int relSerial: 0
     property int relSettled: 0
@@ -84,15 +80,14 @@ BarWidget {
     property string reportedKey: ""
     property string attemptedKey: ""
     property bool markerClearAfter: false
+    property var markerRun: null
 
     onMarkerGeometryKeyChanged: scheduleMarker()
 
     property var commandQueue: []
     property bool wantStatus: false
     property string currentKind: ""
-    property string outBuf: ""
-    property string errBuf: ""
-    property bool streamCapped: false
+    property var callRun: null
     property bool exitHandled: true
     property int callSerial: 0
     property int settledSerial: 0
@@ -333,9 +328,7 @@ BarWidget {
     function beginRel(kind, argv) {
         if (!RelCli.acceptedArgv(argv))
             return
-        relOutBuf = ""
-        relErrBuf = ""
-        relCapped = false
+        relRun = AimCli.beginStream()
         relExitHandled = false
         relSerial += 1
         relKind = kind
@@ -343,23 +336,11 @@ BarWidget {
         relProc.running = true
     }
 
-    function captureRel(which, line) {
-        if (relCapped || typeof line !== "string")
+    function takeRel(which, data) {
+        if (relKind === "" || relRun === null)
             return
-        var current = which === "out" ? relOutBuf : relErrBuf
-        var addition = current.length > 0 ? ("\n" + line) : line
-        if (current.length + addition.length > streamCap) {
-            relCapped = true
-            if (which === "out")
-                relOutBuf = (current + addition).slice(0, streamCap)
-            if (relProc.running && typeof relProc.signal === "function")
-                relProc.signal(15)
-            return
-        }
-        if (which === "out")
-            relOutBuf = current + addition
-        else
-            relErrBuf = current + addition
+        if (AimCli.takeStream(relRun, which, data) === true && relProc.running && typeof relProc.signal === "function")
+            relProc.signal(15)
     }
 
     function finishRel(exitCode, exitStatus) {
@@ -368,13 +349,12 @@ BarWidget {
         relExitHandled = true
         relSettled = relSerial
         var kind = relKind
-        var text = relOutBuf
-        var errText = relErrBuf
-        var capped = relCapped
+        var ended = AimCli.finishStream(relRun)
+        relRun = null
+        var text = ended.text
+        var errText = ended.errText
+        var capped = ended.capped
         relKind = ""
-        relOutBuf = ""
-        relErrBuf = ""
-        relCapped = false
         if (unloaded)
             return
 
@@ -524,9 +504,7 @@ BarWidget {
     function beginCall(kind, argv) {
         if (!argvSafe(argv))
             return
-        outBuf = ""
-        errBuf = ""
-        streamCapped = false
+        callRun = AimCli.beginStream()
         exitHandled = false
         callSerial += 1
         currentKind = kind
@@ -535,23 +513,11 @@ BarWidget {
         cliProc.running = true
     }
 
-    function capture(which, line) {
-        if (streamCapped || typeof line !== "string")
+    function takeCli(which, data) {
+        if (currentKind === "" || callRun === null)
             return
-        var current = which === "out" ? outBuf : errBuf
-        var addition = current.length > 0 ? ("\n" + line) : line
-        if (current.length + addition.length > streamCap) {
-            streamCapped = true
-            if (which === "out")
-                outBuf = (current + addition).slice(0, streamCap)
-            if (cliProc.running && typeof cliProc.signal === "function")
-                cliProc.signal(15)
-            return
-        }
-        if (which === "out")
-            outBuf = current + addition
-        else
-            errBuf = current + addition
+        if (AimCli.takeStream(callRun, which, data) === true && cliProc.running && typeof cliProc.signal === "function")
+            cliProc.signal(15)
     }
 
     function finishCall(exitCode, exitStatus) {
@@ -560,14 +526,13 @@ BarWidget {
         exitHandled = true
         settledSerial = callSerial
         var kind = currentKind
-        var text = outBuf
-        var errText = errBuf
-        var capped = streamCapped
+        var ended = AimCli.finishStream(callRun)
+        callRun = null
+        var text = ended.text
+        var errText = ended.errText
+        var capped = ended.capped
         var driverCommand = callIsDriver
         currentKind = ""
-        outBuf = ""
-        errBuf = ""
-        streamCapped = false
         callIsDriver = false
         if (unloaded)
             return
@@ -754,10 +719,18 @@ BarWidget {
         markerOpMonitor = monitor
         markerOpKey = key
         markerSerial += 1
+        markerRun = AimCli.beginMarker()
         if (op === "set")
             attemptedKey = key
         markerProc.command = argv.slice()
         markerProc.running = true
+    }
+
+    function takeMarker(which, data) {
+        if (markerOp === "" || markerRun === null)
+            return
+        if (AimCli.takeStream(markerRun, which, data) === true && markerProc.running && typeof markerProc.signal === "function")
+            markerProc.signal(15)
     }
 
     function finishMarker(exitCode, exitStatus) {
@@ -770,6 +743,7 @@ BarWidget {
         markerOp = ""
         markerOpMonitor = ""
         markerOpKey = ""
+        markerRun = null
         if (exitCode === 0 && exitStatus === 0 && op === "set") {
             reportedMonitor = monitor
             reportedKey = key
@@ -932,8 +906,18 @@ BarWidget {
 
     Process {
         id: markerProc
-        stdout: SplitParser {}
-        stderr: SplitParser {}
+        stdout: SplitParser {
+            splitMarker: ""
+            onRead: function(data) {
+                root.takeMarker("out", data)
+            }
+        }
+        stderr: SplitParser {
+            splitMarker: ""
+            onRead: function(data) {
+                root.takeMarker("err", data)
+            }
+        }
         onExited: function(exitCode, exitStatus) {
             root.finishMarker(exitCode, exitStatus)
         }
@@ -954,13 +938,15 @@ BarWidget {
     Process {
         id: relProc
         stdout: SplitParser {
+            splitMarker: ""
             onRead: function(data) {
-                root.captureRel("out", data)
+                root.takeRel("out", data)
             }
         }
         stderr: SplitParser {
+            splitMarker: ""
             onRead: function(data) {
-                root.captureRel("err", data)
+                root.takeRel("err", data)
             }
         }
         onExited: function(exitCode, exitStatus) {
@@ -983,13 +969,15 @@ BarWidget {
     Process {
         id: cliProc
         stdout: SplitParser {
+            splitMarker: ""
             onRead: function(data) {
-                root.capture("out", data)
+                root.takeCli("out", data)
             }
         }
         stderr: SplitParser {
+            splitMarker: ""
             onRead: function(data) {
-                root.capture("err", data)
+                root.takeCli("err", data)
             }
         }
         onExited: function(exitCode, exitStatus) {

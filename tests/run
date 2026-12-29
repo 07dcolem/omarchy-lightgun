@@ -26,7 +26,7 @@ function fail(message) {
 if (manifest.schemaVersion !== 1) fail("schemaVersion must be 1");
 if (manifest.id !== "io.github.07dcolem.lightgun") fail("unexpected plugin id");
 if (manifest.name !== "Lightgun") fail("unexpected plugin name");
-if (manifest.version !== "0.4.1") fail("unexpected version");
+if (manifest.version !== "0.4.2") fail("unexpected version");
 if (manifest.license !== "MIT") fail("unexpected license");
 if (!Array.isArray(manifest.kinds) || manifest.kinds.length !== 1 || manifest.kinds[0] !== "bar-widget") {
   fail("kinds must be only bar-widget");
@@ -67,10 +67,14 @@ const required = [
   "tests/marker.test.mjs",
   "tests/relmouse.test.mjs",
   "tests/nav.test.mjs",
+  "tests/stream.test.mjs",
   "tests/run",
 ];
 for (const rel of required) {
   if (!fs.existsSync(path.join(root, rel))) fail("missing " + rel);
+}
+for (const rel of ["StreamCap.js", "tests/streamcap.test.mjs", "tests/stream"]) {
+  if (fs.existsSync(path.join(root, rel))) fail(rel + " must not ship");
 }
 
 const forbidden = [
@@ -87,6 +91,7 @@ const forbidden = [
   "pkexec",
   "sudo",
   "Sinden",
+  "StdioCollector",
 ];
 const scanExt = new Set([".qml", ".js", ".mjs", ".json"]);
 
@@ -294,6 +299,73 @@ if (widget.slice(markerStart).includes("runCommand")) {
 if (!widget.includes('import "AimBorderMarker.js"')) fail("widget must use the marker helper");
 if (!widget.includes('import "RelMouseCli.js"')) fail("widget must use the relative-mouse helper");
 if (!widget.includes("shouldPublishMarker")) fail("marker reports must consult shouldPublishMarker");
+if (widget.includes("StreamCap")) fail("widget must not use StreamCap");
+if ((widget.match(/SplitParser\s*\{/g) || []).length !== 6) fail("expected six SplitParsers");
+if ((widget.match(/splitMarker:\s*""/g) || []).length !== 6) fail("every SplitParser must use an empty split marker");
+if ((widget.match(/splitMarker:/g) || []).length !== 6) fail("a SplitParser has a non-empty split marker");
+if (widget.includes("signal(9)") || widget.includes("SIGKILL")) fail("overflow must signal SIGTERM, not SIGKILL");
+function fnBody(source, name) {
+  const start = source.indexOf("function " + name + "(");
+  if (start < 0) return "";
+  const next = source.indexOf("\n    function ", start + 1);
+  return next < 0 ? source.slice(start) : source.slice(start, next);
+}
+for (const spec of [
+  ["takeCli", "AimCli.takeStream(callRun", "callRun === null"],
+  ["takeRel", "AimCli.takeStream(relRun", "relRun === null"],
+  ["takeMarker", "AimCli.takeStream(markerRun", "markerRun === null"],
+]) {
+  const body = fnBody(widget, spec[0]);
+  if (!body.includes(spec[1])) fail(spec[0] + " must count through takeStream before keeping text");
+  if (!body.includes(spec[2])) fail(spec[0] + " must ignore a chunk when no run is active");
+  if (body.includes("+=") && body.includes("data")) fail(spec[0] + " appends stream text itself");
+  const feedAt = body.indexOf("AimCli.takeStream");
+  const signalAt = body.indexOf("signal(15)");
+  if (feedAt < 0 || signalAt < 0 || feedAt > signalAt) fail(spec[0] + " signals before the size check");
+}
+for (const spec of [
+  ["beginCall", "AimCli.beginStream()", "cliProc.running = true"],
+  ["beginRel", "AimCli.beginStream()", "relProc.running = true"],
+  ["startMarker", "AimCli.beginMarker()", "markerProc.running = true"],
+]) {
+  const body = fnBody(widget, spec[0]);
+  const resetAt = body.indexOf(spec[1]);
+  const runAt = body.indexOf(spec[2]);
+  if (resetAt < 0 || runAt < 0 || resetAt > runAt) fail(spec[0] + " must reset the stream count before the process starts");
+}
+const finishMarkerBody = fnBody(widget, "finishMarker");
+if (finishMarkerBody.includes("overflow") || finishMarkerBody.includes("capped")) {
+  fail("marker overflow must not change marker bookkeeping");
+}
+if (widget.includes("function capture")) fail("line capture is still buffering helper output");
+const markerProcBody = widget.slice(widget.indexOf("id: markerProc"), widget.indexOf("id: relProc"));
+const relProcBody = widget.slice(widget.indexOf("id: relProc"), widget.indexOf("id: cliProc"));
+const cliProcBody = widget.slice(widget.indexOf("id: cliProc"));
+if (!markerProcBody.includes('takeMarker("out"') || !markerProcBody.includes('takeMarker("err"')) fail("marker streams are not counted");
+if (!relProcBody.includes('takeRel("out"') || !relProcBody.includes('takeRel("err"')) fail("rel streams are not counted");
+if (!cliProcBody.includes('takeCli("out"') || !cliProcBody.includes('takeCli("err"')) fail("cli streams are not counted");
+if ((widget.match(/AimCli\.takeStream\(/g) || []).length !== 3) fail("all six streams must go through takeStream");
+function jsFn(source, name) {
+  const start = source.indexOf("function " + name + "(");
+  if (start < 0) return "";
+  const next = source.indexOf("\nfunction ", start + 1);
+  return next < 0 ? source.slice(start) : source.slice(start, next);
+}
+const takeFn = jsFn(cliSource, "takeStream");
+const countAt = takeFn.indexOf("len + chunk.length");
+const keepAt = takeFn.indexOf("if (run.keep !== true)");
+const appendAt = takeFn.indexOf("run.out += chunk");
+if (countAt < 0 || keepAt < 0 || appendAt < 0 || !(countAt < keepAt && keepAt < appendAt)) {
+  fail("a chunk must be counted before its text is kept");
+}
+if (!takeFn.includes("next > STREAM_CAP")) fail("stream text is kept before the cap is applied");
+if (!takeFn.startsWith("function takeStream(run, which, chunk)")) fail("the stream cap must not be a parameter");
+if (!cliSource.includes("var STREAM_CAP = 65536;")) fail("stream cap is not 65536");
+const markerFn = jsFn(cliSource, "beginMarker");
+if (!markerFn.includes("run.keep = false")) fail("marker streams must not retain text");
+if (takeFn.includes("run.out += chunk") && takeFn.indexOf("run.out += chunk") < takeFn.indexOf("run.keep !== true")) {
+  fail("marker streams can retain text before the keep check");
+}
 if (!widget.includes("requestRelStatus")) fail("widget must request relative-mouse status");
 if (!widget.includes('id: relProc')) fail("relative mouse must use its own process");
 if (!widget.includes("acceptedArgv")) fail("relative mouse argv must be allowlisted");
@@ -309,7 +381,7 @@ const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
 if (!readme.includes("not affiliated")) fail("readme must include the non-affiliation note");
 for (const phrase of [
   "io.github.07dcolem.lightgun",
-  "Version 0.4.1",
+  "Version 0.4.2",
   "P1 Recoil",
   "P2 Recoil",
   "1P Mouse",
@@ -367,7 +439,7 @@ if [[ -n "$link" ]]; then
   exit 1
 fi
 
-node --test tests/cli.test.mjs tests/marker.test.mjs tests/relmouse.test.mjs tests/nav.test.mjs
+node --test tests/cli.test.mjs tests/marker.test.mjs tests/relmouse.test.mjs tests/nav.test.mjs tests/stream.test.mjs
 
 if command -v omarchy >/dev/null 2>&1; then
   omarchy plugin validate "$root"

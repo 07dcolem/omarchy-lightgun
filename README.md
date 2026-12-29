@@ -16,7 +16,7 @@ The camera needs a bright lightgun border for any fullscreen game. A border draw
 
 The tested setup is described in the example setup near the end of this page.
 
-Plugin id: `io.github.07dcolem.lightgun`. Version 0.4.1.
+Plugin id: `io.github.07dcolem.lightgun`. Version 0.4.2.
 
 **Manual setup, before the panel is useful.** `omarchy plugin add` installs only this widget. It does not install AimBorder, lightgun-relmouse, Mono, the Linux driver from Sinden, a udev rule, or any game mod. Normal play needs those pieces installed by hand. The panel still loads if they are missing and says so, with a Retry button for each one.
 
@@ -75,7 +75,7 @@ Leave input mode off for emulators that already aim from the absolute cursor (Re
 
 The bar widget is `BarWidget.qml`. The card is `AimBorderPanel.qml`. Helpers in `AimBorderCli.js`, `RelMouseCli.js`, `AimBorderMarker.js`, and `PanelNav.js` build every command and parse every status document. Nothing in those helpers reads the environment or spawns a process. The widget spawns with Quickshell `Process`, and only with an argument array that the helper already allowlisted.
 
-Every call starts with `/usr/bin/timeout -k 2 5`, then the program name `aimborder` or `lightgun-relmouse`. There is no shell string. The program name is looked up on the PATH of `omarchy-shell`, not as an absolute path. A typical install puts the binaries in `~/.local/bin`. Status and command output is capped at 65536 bytes. Past that, the widget signals the process and refuses the document. Text shown in the panel is plain text: control characters are dropped, `<`, `>`, and `&` are dropped, and snippets are length-capped. Names from a status document are never turned into a command.
+Every call starts with `/usr/bin/timeout -k 2 5`, then the program name `aimborder` or `lightgun-relmouse`. There is no shell string. The program name is looked up on the PATH of `omarchy-shell`, not as an absolute path. A typical install puts the binaries in `~/.local/bin`. Output is capped at 65536 UTF-16 code units per stream, counted on each read before that read is kept. Past the cap, the widget signals the process and refuses the document. Text shown in the panel is plain text: control characters are dropped, `<`, `>`, and `&` are dropped, and snippets are length-capped. Names from a status document are never turned into a command.
 
 The widget does not poll. On load it asks each tool for status once. After `lightgun-relmouse` is missing, only its Retry button probes it again. Opening the panel does not probe a missing copy. `aimborder` status is also requested when the panel opens, so installing it and opening the panel picks it up. Marker reports stay off until that status call succeeds.
 
@@ -366,7 +366,7 @@ Other limits, from this widget's code:
 - Border appearance buttons do not pass `--save`. Reload config replaces live appearance with the file.
 - Recoil edits only `EnableRecoil` and `EnableRecoilP2`, and only by calling AimBorder. `OffscreenReload` is untouched.
 - The panel shows at most one P1 line and one P2 line. It does not draw a device picker.
-- Commands time out after 5 seconds (`timeout -k 2 5`). Output over 65536 bytes is rejected.
+- Commands time out after 5 seconds (`timeout -k 2 5`). Output over 65536 UTF-16 code units on a stream is rejected.
 - Preset, profile, and monitor names that fail the short token check are dropped, not shown as buttons. At most 32 preset names and 32 profile names from status are kept. `default` is always offered.
 - The icon hole is AimBorder's, and only while this widget has successfully published a marker and the pointer is near it.
 - GNOME and a bare X11 session cannot show AimBorder's overlay. That limit is AimBorder's, and this panel cannot paper over it.
@@ -390,9 +390,9 @@ omarchy plugin validate /home/you/src/omarchy-lightgun
 ./tests/run
 ```
 
-`omarchy plugin validate` checks the manifest and the entry point. `./tests/run` checks the manifest, refuses symlinks, refuses unexpected executables, runs the CLI unit tests, and runs `omarchy plugin validate` when `omarchy` is installed. The tests do not start the driver, the daemon, or a game.
+`omarchy plugin validate` checks the manifest and the entry point. `./tests/run` checks the manifest, refuses symlinks, refuses unexpected executables, runs the unit tests, and runs `omarchy plugin validate` when `omarchy` is installed. The tests do not start the driver, the daemon, or a game.
 
-Version 0.4.1 is the widget version in `manifest.json`.
+Version 0.4.2 is the widget version in `manifest.json`.
 
 ## Example setup: THE HOUSE OF THE DEAD 2: Remake
 
